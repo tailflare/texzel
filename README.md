@@ -134,7 +134,7 @@ Nothing uses threads unless given an `Io`. `encodeParallel`, `decodeParallel` an
 
 ## Benchmarks
 
-`zig build bench -Doptimize=ReleaseFast` compares texzel with bcdec, etcdec, stb_dxt, bc7enc, etcpak and astcenc. Results are in [bench/README.md](bench/README.md).
+`zig build bench -Doptimize=fast` compares texzel with bcdec, etcdec, stb_dxt, bc7enc, etcpak and astcenc. Results are in [bench/README.md](bench/README.md).
 
 ## License
 

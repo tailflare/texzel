@@ -1,4 +1,5 @@
 const std = @import("std");
+const Translator = @import("translate_c").Translator;
 
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
@@ -57,11 +58,7 @@ pub fn build(b: *std.Build) void {
         .pdb_dir = if (windows) .{ .override = .lib } else .default,
     }).step);
 
-    const header = b.addTranslateC(.{
-        .root_source_file = b.path("include/texzel.h"),
-        .target = target,
-        .optimize = optimize,
-    });
+    const header = translateHeader(b, b.path("include/texzel.h"), target, optimize);
     const header_tests = b.addTest(.{
         .name = "texzel_header_tests",
         .root_module = b.createModule(.{
@@ -71,7 +68,7 @@ pub fn build(b: *std.Build) void {
             .imports = &.{
                 .{ .name = "texzel", .module = texzel_mod },
                 .{ .name = "texzel_c", .module = c_mod },
-                .{ .name = "texzel_h", .module = header.createModule() },
+                .{ .name = "texzel_h", .module = header.mod },
             },
         }),
     });
@@ -158,6 +155,19 @@ pub fn build(b: *std.Build) void {
     bench_step.dependOn(&run_bench.step);
 }
 
+fn translateHeader(
+    b: *std.Build,
+    header: std.Build.LazyPath,
+    target: std.Build.ResolvedTarget,
+    optimize: std.builtin.OptimizeMode,
+) Translator {
+    return .init(b, b.dependency("translate_c", .{}), .{
+        .c_source_file = header,
+        .target = target,
+        .optimize = optimize,
+    });
+}
+
 /// The C and C++ libraries the bench compares against, see bench/libs.h.
 const bench_libs = struct {
     const names = [_][]const u8{ "bcdec", "etcdec", "stb", "bc7enc", "etcpak", "astcenc" };
@@ -177,13 +187,9 @@ const bench_libs = struct {
         if (missing) return null;
         const bcdec, const etcdec, const stb, const bc7enc, const etcpak, const astcenc = deps;
 
-        const t = b.addTranslateC(.{
-            .root_source_file = b.path("bench/libs.h"),
-            .target = target,
-            .optimize = optimize,
-        });
+        const t = translateHeader(b, b.path("bench/libs.h"), target, optimize);
         for ([_]std.Build.LazyPath{ b.path("bench"), bcdec.path(""), etcdec.path(""), stb.path("") }) |dir| t.addIncludePath(dir);
-        const mod = t.createModule();
+        const mod = t.mod;
 
         // Several of them sign extend with shifts or type pun in ways UBSan traps on
         const c_flags = [_][]const u8{ "-std=c99", "-fno-sanitize=undefined" };

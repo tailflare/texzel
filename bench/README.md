@@ -1,5 +1,5 @@
 # Benchmarks
-`zig build bench -Doptimize=ReleaseFast` compares texzel with:
+`zig build bench -Doptimize=fast` compares texzel with:
 
 | Library | Decodes | Encodes |
 |---|---|---|
@@ -14,7 +14,7 @@ Times are per image, single threaded, into a reused output. Encoders are scored 
 
 Arguments filter rows, `--min-ms` sets each measurement's length (default 300), `--threaded` gives texzel every core, `--threads` times only the table at the end, and `--markdown` prints the tables below:
 ```
-zig build bench -Doptimize=ReleaseFast -- etc2 "decode bc7" --min-ms=100
+zig build bench -Doptimize=fast -- etc2 "decode bc7" --min-ms=100
 ```
 
 The libraries are only fetched for the bench. etcpak's BC1 and BC5 decoders aren't timed, as they skip rows.

@@ -32,7 +32,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        optimize: [Debug, ReleaseFast]
+        optimize: [debug, fast]
         platform:
           # Windows
           - os: windows-latest

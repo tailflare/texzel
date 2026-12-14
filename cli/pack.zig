@@ -66,7 +66,7 @@ pub fn run(ctx: Ctx, args: *common.Args) !void {
     try o.check(ctx, out_type);
 
     // Each file's read once, however many channels it gives
-    var files: std.StringArrayHashMapUnmanaged(*common.Image) = .empty;
+    var files: std.array_hash_map.String(*common.Image) = .empty;
     defer for (files.values()) |image| image.deinit();
     for (sources) |s| switch (s) {
         .value => {},
