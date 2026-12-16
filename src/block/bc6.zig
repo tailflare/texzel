@@ -363,11 +363,11 @@ pub const BC6Block = extern struct {
                 g[0] |= reader.read(i32, 10); // gw[9:0]
                 b[0] |= reader.read(i32, 10); // bw[9:0]
                 r[1] |= reader.read(i32, 8); // rx[7:0]
-                r[0] |= @as(i32, @bitReverse(reader.read(i2, 2))) << 10; // rx[10:11]
+                r[0] |= @as(i32, @bitReverse(reader.read(u2, 2))) << 10; // rx[10:11]
                 g[1] |= reader.read(i32, 8); // gx[7:0]
-                g[0] |= @as(i32, @bitReverse(reader.read(i2, 2))) << 10; // gx[10:11]
+                g[0] |= @as(i32, @bitReverse(reader.read(u2, 2))) << 10; // gx[10:11]
                 b[1] |= reader.read(i32, 8); // bx[7:0]
-                b[0] |= @as(i32, @bitReverse(reader.read(i2, 2))) << 10; // bx[10:11]
+                b[0] |= @as(i32, @bitReverse(reader.read(u2, 2))) << 10; // bx[10:11]
                 mode = 12;
             },
             // Mode 14
@@ -379,11 +379,11 @@ pub const BC6Block = extern struct {
                 g[0] |= reader.read(i32, 10); // gw[9:0]
                 b[0] |= reader.read(i32, 10); // bw[9:0]
                 r[1] |= reader.read(i32, 4); // rx[3:0]
-                r[0] |= @as(i32, @bitReverse(reader.read(i6, 6))) << 10; // rw[10:15]
+                r[0] |= @as(i32, @bitReverse(reader.read(u6, 6))) << 10; // rw[10:15]
                 g[1] |= reader.read(i32, 4); // gx[3:0]
-                g[0] |= @as(i32, @bitReverse(reader.read(i6, 6))) << 10; // gw[10:15]
+                g[0] |= @as(i32, @bitReverse(reader.read(u6, 6))) << 10; // gw[10:15]
                 b[1] |= reader.read(i32, 4); // bx[3:0]
-                b[0] |= @as(i32, @bitReverse(reader.read(i6, 6))) << 10; // bw[10:15]
+                b[0] |= @as(i32, @bitReverse(reader.read(u6, 6))) << 10; // bw[10:15]
                 mode = 13;
             },
             else => {
@@ -665,4 +665,18 @@ fn ordered(half: f16) i32 {
     const bits: u16 = @bitCast(half);
     const magnitude: i32 = bits & 0x7FFF;
     return if (bits & 0x8000 != 0) -magnitude else magnitude;
+}
+
+test "any block decodes, and the brightest colours stay the brightest" {
+    var random: std.Random.DefaultPrng = .init(1);
+    for (0..20_000) |_| {
+        var block: BC6Block = undefined;
+        random.random().bytes(std.mem.asBytes(&block));
+        for ([_]bool{ false, true }) |is_signed| _ = block.decodeBlock(.{ .is_signed = is_signed });
+    }
+    // Mode 14 with both ends at the most there is, so every texel is the biggest half float
+    var data: [16]u8 = @splat(0);
+    std.mem.writeInt(u128, &data, 0b01111 | (((@as(u128, 1) << 30) - 1) << 5) | (@as(u128, 0x3F) << 39) | (@as(u128, 0x3F) << 49) | (@as(u128, 0x3F) << 59), .little);
+    const block: BC6Block = .{ .data = data };
+    for (block.decodeBlock(.{ .is_signed = false })) |t| try std.testing.expectEqual([3]u16{ 0x7BFF, 0x7BFF, 0x7BFF }, [3]u16{ @bitCast(t.r), @bitCast(t.g), @bitCast(t.b) });
 }
