@@ -80,7 +80,7 @@ jobs:
         with:
           mirror: https://zig.pkg.tailflare.com
           cache-key: ${{ matrix.platform.target }}-${{ matrix.optimize }}-${{ hashFiles('build.zig.zon') }}
-          cache-size-limit: 350
+          cache-size-limit: 1024
 
       - name: run tests
         run: zig build test -Doptimize=${{ matrix.optimize }} -Dtarget=${{ matrix.platform.target }} ${{ matrix.platform.flags }} --test-timeout 10m --summary all
