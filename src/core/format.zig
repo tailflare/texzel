@@ -37,7 +37,7 @@ pub const Block = struct { width: u8, height: u8, bytes: u8 };
 
 /// Named like Vulkan's: packed ones top bits first, block ones without `_block`.
 /// Numbers are stable, as the C API and files use them: new formats go at the end with the next one.
-/// 0 is kept for no format.
+/// 0 is kept for no format. Unnamed numbers are kept, like a newer one, but have no info.
 pub const Format = enum(u8) {
     r8_unorm = 1,
     r8_snorm = 2,
@@ -190,8 +190,9 @@ pub const Format = enum(u8) {
     astc_12x12_unorm = 148,
     astc_12x12_srgb = 149,
     astc_12x12_sfloat = 150,
+    _,
 
-    pub fn info(format: Format) Info {
+    pub fn info(format: Format) ?Info {
         return switch (format) {
             .r8_unorm => un("r", 1, .unorm, 9, .r8_unorm),
             .r8_snorm => un("r", 1, .snorm, 10, .r8_snorm),
@@ -303,11 +304,12 @@ pub const Format = enum(u8) {
             .eac_r11g11_unorm => bc(16, .unorm, 155, .unknown, .eac_rg11),
             .eac_r11g11_snorm => bc(16, .snorm, 156, .unknown, .eac_rg11_snorm),
             inline else => |f| comptime astc(f),
+            _ => null,
         };
     }
 
-    pub fn block(format: Format) Block {
-        return switch (format.info().layout) {
+    pub fn block(format: Format) ?Block {
+        return switch ((format.info() orelse return null).layout) {
             .unpacked => |u| .{ .width = 1, .height = 1, .bytes = @intCast(u.channels.len * u.bytes) },
             .packed_ => |p| blk: {
                 var bits: u8 = 0;
@@ -321,21 +323,23 @@ pub const Format = enum(u8) {
 
     /// Block compressed, with a codec.
     pub fn isCompressed(format: Format) bool {
-        return format.info().codec != null;
+        return format.codec() != null;
     }
 
     pub fn isSrgb(format: Format) bool {
-        return format.info().numeric == .srgb;
+        const i = format.info() orelse return false;
+        return i.numeric == .srgb;
     }
 
     /// The codec for a block compressed format, or null.
     pub fn codec(format: Format) ?Codecs {
-        return format.info().codec;
+        const i = format.info() orelse return null;
+        return i.codec;
     }
 
     /// The DXGI format with the same bytes, or null. BC1 without alpha is DXGI's BC1.
     pub fn toDxgi(format: Format) ?dxgi.Format {
-        const d = format.info().dxgi;
+        const d = (format.info() orelse return null).dxgi;
         return if (d == .unknown) null else d;
     }
 
@@ -367,25 +371,25 @@ pub const Format = enum(u8) {
             else => d,
         };
         if (plain == .unknown) return null;
-        for (std.enums.values(Format)) |f| if (f.info().dxgi == plain) return f;
+        for (std.enums.values(Format)) |f| if (f.info().?.dxgi == plain) return f;
         return null;
     }
 
     /// `VkFormat`, or null.
     pub fn toVulkan(format: Format) ?u32 {
-        const v = format.info().vulkan;
+        const v = (format.info() orelse return null).vulkan;
         return if (v == 0) null else v;
     }
 
     pub fn fromVulkan(v: u32) ?Format {
         if (v == 0) return null;
-        for (std.enums.values(Format)) |f| if (f.info().vulkan == v) return f;
+        for (std.enums.values(Format)) |f| if (f.info().?.vulkan == v) return f;
         return null;
     }
 
     /// Bytes in a row of blocks or texels, and how many rows in a depth slice, for `dimensions`.
     pub fn pitch(format: Format, dimensions: Dimensions) struct { row: usize, rows: usize } {
-        const b = format.block();
+        const b = format.block() orelse return .{ .row = 0, .rows = 0 };
         const w: usize = @max(dimensions.width, 1);
         const h: usize = @max(dimensions.height, 1);
         return .{ .row = (w + b.width - 1) / b.width * b.bytes, .rows = (h + b.height - 1) / b.height };
@@ -494,15 +498,15 @@ const testing = std.testing;
 
 test "every format sizes, its texel matches, and its numbers go both ways" {
     for (std.enums.values(Format)) |f| {
-        const i = f.info();
-        try testing.expect(f.block().bytes > 0);
+        const i = f.info().?;
+        try testing.expect(f.block().?.bytes > 0);
         if (i.vulkan != 0) try testing.expectEqual(f, Format.fromVulkan(i.vulkan).?);
         // BC1 without alpha comes back with it
         if (i.dxgi != .unknown and f != .bc1_rgb_unorm and f != .bc1_rgb_srgb) try testing.expectEqual(f, Format.fromDxgi(i.dxgi).?);
     }
     inline for (comptime std.enums.values(Format)) |f| {
         if (comptime f.Texel()) |T| {
-            try testing.expectEqual(f.block().bytes, @sizeOf(T));
+            try testing.expectEqual(f.block().?.bytes, @sizeOf(T));
             try expectTexelMatches(f, T);
         }
     }
@@ -513,11 +517,21 @@ test "every format sizes, its texel matches, and its numbers go both ways" {
     try testing.expectEqual(Format.astc_12x12_srgb, Format.fromVulkan(184).?);
 }
 
+test "an unnamed format has no info, size or other numbers" {
+    const f: Format = @fromBackingInt(200);
+    try testing.expectEqual(null, f.info());
+    try testing.expectEqual(null, f.block());
+    try testing.expectEqual(0, f.imageSize(.{ .width = 4, .height = 4 }));
+    try testing.expect(!f.isCompressed() and !f.isSrgb());
+    try testing.expectEqual(null, f.toDxgi());
+    try testing.expectEqual(null, f.toVulkan());
+}
+
 /// `T`'s fields are the layout's channels, in its order, each as wide and of the kind its numbers say.
 fn expectTexelMatches(comptime f: Format, comptime T: type) !void {
     // Packed floats convert through their own code
     if (@hasDecl(T, "Unpacked")) return;
-    const i = comptime f.info();
+    const i = comptime f.info().?;
     const names = @typeInfo(T).@"struct".field_names;
     const types = @typeInfo(T).@"struct".field_types;
     const channels: []const u8, const bits: [4]u8 = comptime switch (i.layout) {

@@ -27,7 +27,7 @@ pub fn run(ctx: common.Ctx, args: *common.Args) !void {
     for (std.enums.values(Format)) |f| {
         if (!matches(@tagName(f), filters.items)) continue;
         shown += 1;
-        const b = f.block();
+        const b = f.block().?;
         var size: [8]u8 = undefined;
         const block = if (b.width == 1 and b.height == 1) "" else try std.fmt.bufPrint(&size, "{d}x{d}", .{ b.width, b.height });
         try w.print("{s:<28}{s:>7}{d:>7}{s:>8}{s:>8}{s:>6}{s:>6}\n", .{
@@ -55,7 +55,7 @@ fn yes(b: bool) []const u8 {
 
 /// One block's worth, to see if texzel takes it.
 fn sample(f: Format) texzel.core.Dimensions {
-    const b = f.block();
+    const b = f.block().?;
     return .{ .width = b.width, .height = b.height };
 }
 

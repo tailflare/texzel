@@ -177,7 +177,7 @@ pub const Output = struct {
 
 /// Whether texzel encodes `format`, tried on one block.
 pub fn canEncode(gpa: std.mem.Allocator, format: Format) !bool {
-    const b = format.block();
+    const b = format.block() orelse return false;
     const image = try common.Image.init(gpa, .{ .width = b.width, .height = b.height });
     defer image.deinit();
     @memset(image.data, .{ .r = 0.5, .g = 0.5, .b = 0.5, .a = 1 });

@@ -20,7 +20,7 @@ pub const Error = error{
 
 /// Whether `region` of a surface of `dimensions` can be copied without decoding.
 pub fn fitsBlocks(format: Format, dimensions: Dimensions, region: Region) bool {
-    const b = format.block();
+    const b = format.block() orelse return false;
     return region.x % b.width == 0 and region.y % b.height == 0 and
         (region.width % b.width == 0 or region.x + region.width == dimensions.width) and
         (region.height % b.height == 0 or region.y + region.height == dimensions.height);
@@ -36,7 +36,8 @@ pub fn copy(format: Format, dimensions: Dimensions, from: []const u8, region: Re
     if (region.width == 0 or region.height == 0 or region.x >= dimensions.width or region.y >= dimensions.height or
         region.width > dimensions.width - region.x or region.height > dimensions.height - region.y) return error.Outside;
     if (!fitsBlocks(format, dimensions, region)) return error.Unaligned;
-    const b = format.block();
+    // Named, as it fits
+    const b = format.block().?;
     const all = format.pitch(.{ .width = dimensions.width, .height = dimensions.height });
     const part = format.pitch(.{ .width = region.width, .height = region.height });
     if (from.len != all.row * all.rows or into.len != part.row * part.rows) return error.WrongSize;

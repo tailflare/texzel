@@ -23,7 +23,7 @@ pub const Transfer = enum {
 
     pub fn of(format: Format) Transfer {
         if (format.isSrgb()) return .srgb;
-        return switch (format.info().numeric) {
+        return switch ((format.info() orelse return .raw).numeric) {
             .sfloat, .ufloat => .linear,
             else => .raw,
         };

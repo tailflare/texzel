@@ -82,6 +82,7 @@ pub fn decodeSurfaceInto(
                 }
             }
         } else return error.UnsupportedFormat,
+        _ => return error.UnsupportedFormat,
     }
 }
 
@@ -101,7 +102,7 @@ fn decodeBlocks(
             const Block = codec.blockType();
             var options: Block.DecodeOptions = .{};
             if (@hasField(Block.DecodeOptions, "srgb")) options.srgb = format.isSrgb();
-            if (@hasField(Block.DecodeOptions, "is_signed")) options.is_signed = format.info().numeric == .sfloat;
+            if (@hasField(Block.DecodeOptions, "is_signed")) options.is_signed = format.info().?.numeric == .sfloat;
             const row = block_helpers.compressedSize(Block, .{ .width = dimensions.width, .height = 1 });
             const out = pixels[0..dimensions.size()];
             if (pitch == row) {
@@ -187,6 +188,7 @@ pub fn encodeSurfaceInto(
                 @memcpy(out[i * @sizeOf(Texel) ..][0..@sizeOf(Texel)], std.mem.asBytes(&texel));
             }
         } else return error.UnsupportedFormat,
+        _ => return error.UnsupportedFormat,
     }
 }
 
@@ -284,7 +286,7 @@ test "every format decodes, and those that encode come back" {
     for (std.enums.values(Format)) |f| {
         const image = decodeSurface(testing.allocator, pf.RGBA32F, f, .{ .width = 4, .height = 4 }, &zeros, .{}) catch |err| {
             try testing.expectEqual(error.UnsupportedFormat, err);
-            try testing.expect(f.info().numeric == .uint or f.info().numeric == .sint or f.info().layout == .blocks);
+            try testing.expect(f.info().?.numeric == .uint or f.info().?.numeric == .sint or f.info().?.layout == .blocks);
             continue;
         };
         defer image.deinit();

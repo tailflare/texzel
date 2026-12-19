@@ -91,7 +91,7 @@ pub const Shape = struct {
     /// `dataSize` without overflowing, for sizes that may not fit in memory. Needs at most `max_levels`.
     pub fn byteCount(self: Shape) u128 {
         std.debug.assert(self.levels <= max_levels);
-        const b = self.format.block();
+        const b = self.format.block() orelse return 0;
         var total: u128 = 0;
         for (0..self.levels) |l| {
             const d = self.levelDimensions(@intCast(l));
@@ -107,6 +107,7 @@ pub const Shape = struct {
     }
 
     pub fn check(self: Shape) Error!void {
+        if (self.format.info() == null) return error.InvalidShape;
         if (self.width == 0 or self.height == 0 or self.depth == 0 or self.levels == 0 or self.layers == 0) return error.InvalidShape;
         if (self.levels > self.fullLevels()) return error.InvalidShape;
         if (self.dimension == .texture3d and self.cube) return error.InvalidShape;

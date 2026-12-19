@@ -262,7 +262,7 @@ fn mipOptions(shape: Shape, options: MipOptions) mips.Options {
         .max_levels = shape.levels - 1,
         .alpha_cutoff = options.alpha_cutoff,
         .normals = options.normals,
-        .snorm = shape.format.info().numeric == .snorm,
+        .snorm = if (shape.format.info()) |i| i.numeric == .snorm else false,
     };
 }
 

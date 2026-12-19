@@ -147,7 +147,7 @@ pub fn write(allocator: std.mem.Allocator, writer: *std.Io.Writer, texture: Text
     const dfd_len = dfdSize(s.format);
     const kvd_at = dfd_at + dfd_len;
     const kvd_len = std.mem.alignForward(u32, 4 + writer_key.len, 4);
-    const block_bytes = s.format.block().bytes;
+    const block_bytes = s.format.block().?.bytes;
     // lcm(block size, 4) apart unless supercompressed
     const alignment: usize = if (options.supercompression == .none) block_bytes * 4 / std.math.gcd(block_bytes, 4) else 1;
     var offsets: [max_levels]usize = undefined;
@@ -209,7 +209,7 @@ const writer_key = "KTXwriter\x00texzel\x00";
 
 /// Whether a data format descriptor can say what `format` is: not integers, depth or video.
 fn describable(format: Format) bool {
-    const i = format.info();
+    const i = format.info() orelse return false;
     if (i.numeric == .uint or i.numeric == .sint) return false;
     return switch (i.layout) {
         .unpacked => |u| std.mem.findScalar(u8, u.channels, 'x') == null,
@@ -220,9 +220,9 @@ fn describable(format: Format) bool {
 
 /// The header's typeSize: bytes per channel, per packed texel, or 1 for blocks.
 fn typeSize(format: Format) u32 {
-    return switch (format.info().layout) {
+    return switch (format.info().?.layout) {
         .unpacked => |u| u.bytes,
-        .packed_, .shared_exponent => format.block().bytes,
+        .packed_, .shared_exponent => format.block().?.bytes,
         .blocks => 1,
     };
 }
@@ -293,7 +293,7 @@ const Scheme = enum {
 };
 
 fn sampleCount(format: Format) u32 {
-    return switch (format.info().layout) {
+    return switch (format.info().?.layout) {
         .unpacked => |u| @intCast(u.channels.len),
         .packed_ => |p| @intCast(p.bits.len),
         .shared_exponent => 6,
@@ -308,9 +308,9 @@ fn dfdSize(format: Format) u32 {
 
 /// The data format descriptor for `format`: one basic block, as dfdutils' createDFD* make them.
 fn writeDfd(w: *std.Io.Writer, format: Format, premultiplied: bool) std.Io.Writer.Error!void {
-    const i = format.info();
+    const i = format.info().?;
     const n = sampleCount(format);
-    const b = format.block();
+    const b = format.block().?;
     try w.writeInt(u32, dfdSize(format), .little);
     // Khronos, basic format, then version 2 and the block's size
     try w.writeInt(u32, 0, .little);

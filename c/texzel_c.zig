@@ -468,7 +468,8 @@ pub export fn texzel_format_from_name(name: ?[*:0]const u8) u32 {
 
 pub export fn texzel_format_block(format: u32, width: ?*u32, height: ?*u32, bytes: ?*u32) c_int {
     const f = formatOf(format) catch |err| return resultOf(err);
-    const b = f.block();
+    // Named, as `formatOf` gives only those
+    const b = f.block().?;
     if (width) |w| w.* = b.width;
     if (height) |ht| ht.* = b.height;
     if (bytes) |by| by.* = b.bytes;
