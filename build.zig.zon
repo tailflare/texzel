@@ -2,7 +2,7 @@
     .name = .texzel,
     .version = "0.0.0",
     .fingerprint = 0xdbc0c12d58580bdf,
-    .minimum_zig_version = "0.18.0-dev.1831+81d360e8c",
+    .minimum_zig_version = "0.18.0-dev.1851+6d8f45aa1",
 
     .dependencies = .{
         .stb = .{
