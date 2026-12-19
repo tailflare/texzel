@@ -4,6 +4,7 @@ pub const mips = @import("core/mips.zig");
 pub const dxgi = @import("core/dxgi.zig");
 pub const format = @import("core/format.zig");
 pub const texture = @import("core/texture.zig");
+pub const region = @import("core/region.zig");
 
 pub const Dimensions = @import("core/Dimensions.zig");
 pub const RawImageData = @import("core/raw_image_data.zig").RawImageData;

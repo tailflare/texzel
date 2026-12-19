@@ -120,7 +120,7 @@ Every call returns a `texzel_result`, and `texzel_result_name` says what went wr
 
 A `core.Texture` is a `core.Shape` (format, size, mips, layers, cube faces, depth, alpha mode) and its bytes. DDS and KTX2 both read and write one, so either converts to the other.
 
-`core.Format` lists every format texzel can size, with its layout, codec, and Vulkan and DXGI numbers. `decodeSurface` and `encodeSurface` convert one surface of any of them to pixels and back, and `convertTexture` a whole texture to another format. `Images.premultiply` and `unpremultiply` change alpha mode.
+`core.Format` lists every format texzel can size, with its layout, codec, and Vulkan and DXGI numbers. `decodeSurface` and `encodeSurface` convert one surface of any of them to pixels and back, and `convertTexture` a whole texture to another format. `Images.premultiply` and `unpremultiply` change alpha mode. `core.region.copy` takes part of a surface, like a sprite from an atlas, in its own format when it's on block edges.
 
 ## Mips
 
