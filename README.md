@@ -143,3 +143,7 @@ MIT, see [LICENSE](LICENSE).
 BC6 and BC7 are based on [bcdec](https://github.com/iOrange/bcdec) and [block_compression](https://github.com/hasenbanck/block_compression). KTX2's data format descriptors follow [KTX-Software](https://github.com/KhronosGroup/KTX-Software)'s dfdutils.
 
 Third-party notices and test image licenses are in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+
+## AI Policy
+
+Read the [AI policy](https://wraith.io/ai-policy) before you contribute.
