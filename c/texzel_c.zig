@@ -70,6 +70,8 @@ pub const ConvertOptions = extern struct {
     dilate_key: [3]f32,
     swizzle: [4]u8,
     one_thread: u32,
+    width: u32,
+    height: u32,
 };
 
 pub const WriteOptions = extern struct {
@@ -393,6 +395,7 @@ fn convert(h: ?*const Handle, options: ?*const ConvertOptions, out: ?*?*Handle) 
         },
         .premultiply = o.premultiply != 0,
         .convert_colour = o.keep_values == 0,
+        .size = if (o.width == 0 and o.height == 0) null else .{ if (o.width == 0) t.shape.width else o.width, if (o.height == 0) t.shape.height else o.height },
         .encode = try encodeOptions(o),
     };
     c.mip.normals = switch (o.normals) {

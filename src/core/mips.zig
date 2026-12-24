@@ -118,7 +118,8 @@ pub fn bleed(allocator: Allocator, comptime PixelFormat: type, image: *RawImageD
     @memcpy(image.data, back.data);
 }
 
-fn toWorking(t: RGBA32F, options: Options) RGBA32F {
+/// In linear light and weighted by alpha, as `options` ask, or a normal. For averaging.
+pub fn toWorking(t: RGBA32F, options: Options) RGBA32F {
     var c = t;
     if (options.normals != .none) {
         if (!options.snorm) {
@@ -142,7 +143,8 @@ fn toWorking(t: RGBA32F, options: Options) RGBA32F {
     return c;
 }
 
-fn fromWorking(t: RGBA32F, options: Options) RGBA32F {
+/// `toWorking` undone.
+pub fn fromWorking(t: RGBA32F, options: Options) RGBA32F {
     var c = t;
     if (options.normals != .none) {
         const length = @sqrt(c.r * c.r + c.g * c.g + c.b * c.b);
@@ -237,7 +239,7 @@ fn shrink(allocator: Allocator, from: *const RawImageData(RGBA32F), to: *RawImag
 
 /// Fills ring after ring out from the kept texels, each from the ones kept or filled before it.
 /// Volumes bleed across slices too.
-fn bleedFloat(allocator: Allocator, image: *RawImageData(RGBA32F), options: BleedOptions) !void {
+pub fn bleedFloat(allocator: Allocator, image: *RawImageData(RGBA32F), options: BleedOptions) !void {
     const dims = image.dimensions;
     const kept = try allocator.alloc(bool, image.data.len);
     defer allocator.free(kept);

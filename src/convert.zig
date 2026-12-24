@@ -7,6 +7,7 @@ const Format = @import("core/format.zig").Format;
 const RawImageData = @import("core/raw_image_data.zig").RawImageData;
 const conversion = @import("core/conversion.zig");
 const mips = @import("core/mips.zig");
+const resize = @import("core/resize.zig").resize;
 const images_ = @import("images.zig");
 const surface = @import("surface.zig");
 const tex = @import("core/texture.zig");
@@ -79,6 +80,8 @@ pub const Options = struct {
     /// How mips are made, when they are. Its `levels` and `encode` are ignored for the ones here.
     mip: images_.MipOptions = .{},
     edits: Edits = .{},
+    /// A new width and height, filtered as `mip` asks. Levels are remade if there were any.
+    size: ?struct { u32, u32 } = null,
     /// Multiply colour by alpha
     premultiply: bool = false,
     /// Convert between sRGB and linear light where the formats differ. Off keeps values as stored.
@@ -95,14 +98,15 @@ pub fn convert(allocator: Allocator, texture: Texture, options: Options) Error!T
     const s = texture.shape;
     const target = options.format orelse s.format;
     const order = options.order orelse texture.order;
-    const levels = newLevels(options, s.levels);
+    const resized = if (options.size) |size| size[0] != s.width or size[1] != s.height else false;
+    const levels = newLevels(options, s.levels) orelse if (resized and s.levels > 1) @as(u32, 0) else null;
     var mip = options.mip;
     mip.levels = levels orelse 0;
     mip.encode = options.encode;
     // Normals are data even in an sRGB file like a PNG
     if (mip.normals != .none) mip.srgb = mip.srgb orelse false;
 
-    if (target == s.format and !options.premultiply and !options.edits.any()) {
+    if (target == s.format and !options.premultiply and !options.edits.any() and !resized) {
         // Nothing to re-encode, so the first level stays exactly as it is
         if (levels == null) return copy(allocator, texture, order);
         var out = try images_.regenerateMips(allocator, texture, mip);
@@ -122,11 +126,33 @@ pub fn convert(allocator: Allocator, texture: Texture, options: Options) Error!T
     images.shape.format = target;
     if (options.premultiply) try images.premultiply();
 
+    if (resized) {
+        mip.srgb = mip.srgb orelse (to == .srgb);
+        const smaller = try resizeAll(allocator, images, options.size.?, mip);
+        images.deinit();
+        images = smaller;
+    }
+
     if (levels == null) return images_.encodeTexture(allocator, RGBA32F, images, target, order, options.encode);
     mip.srgb = mip.srgb orelse (to == .srgb);
     var mipped = try images_.generateMips(allocator, RGBA32F, images, mip);
     defer mipped.deinit();
     return images_.encodeTexture(allocator, RGBA32F, mipped, target, order, options.encode);
+}
+
+/// Each item's first level at `size`, with none below.
+fn resizeAll(allocator: Allocator, images: images_.Images(RGBA32F), size: struct { u32, u32 }, mip: images_.MipOptions) Error!images_.Images(RGBA32F) {
+    var shape = images.shape;
+    shape.width, shape.height = size;
+    shape.levels = 1;
+    var out = try images_.Images(RGBA32F).init(allocator, shape);
+    errdefer out.deinit();
+    for (0..shape.items()) |item| {
+        const image = try resize(allocator, RGBA32F, images.get(item, 0), shape.dimensions(), images_.mipOptions(shape, mip));
+        defer image.deinit();
+        @memcpy(out.get(item, 0).data, image.data);
+    }
+    return out;
 }
 
 /// Levels `options` make from a texture with `have`, null to keep them.
@@ -181,6 +207,20 @@ test "mip options alone make a chain, and the same format copies the first level
     var same = try convert(gpa, t, .{});
     defer same.deinit();
     try testing.expectEqualSlices(u8, t.data, same.data);
+}
+
+test "resizing remakes the chain there was, and keeps the format" {
+    const gpa = testing.allocator;
+    var t = try Texture.alloc(gpa, .{ .format = .bc1_rgba_srgb, .width = 16, .height = 8, .levels = 2, .layers = 2 }, .level_major);
+    defer t.deinit();
+    @memset(@constCast(t.data), 0);
+    var out = try convert(gpa, t, .{ .size = .{ 20, 32 } });
+    defer out.deinit();
+    try testing.expectEqual([5]u32{ 20, 32, 6, 2, @backingInt(t.shape.format) }, [5]u32{ out.shape.width, out.shape.height, out.shape.levels, out.shape.layers, @backingInt(out.shape.format) });
+
+    var one = try convert(gpa, t, .{ .size = .{ 4, 4 }, .levels = 1 });
+    defer one.deinit();
+    try testing.expectEqual(1, one.shape.levels);
 }
 
 test "edits dilate then swizzle" {

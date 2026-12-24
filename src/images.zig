@@ -254,7 +254,7 @@ fn mipShape(shape: Shape, options: MipOptions) Shape {
     return s;
 }
 
-fn mipOptions(shape: Shape, options: MipOptions) mips.Options {
+pub fn mipOptions(shape: Shape, options: MipOptions) mips.Options {
     return .{
         .srgb = options.srgb orelse shape.format.isSrgb(),
         .alpha_weighted = options.alpha_weighted orelse (shape.alpha != .premultiplied),

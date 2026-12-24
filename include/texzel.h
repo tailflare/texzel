@@ -350,6 +350,9 @@ typedef struct texzel_convert_options {
     char swizzle[4];
     /* 1 to work on the calling thread only */
     uint32_t one_thread;
+    /* A new width and height, or 0 to keep them. Mips are remade if there were any */
+    uint32_t width;
+    uint32_t height;
 } texzel_convert_options;
 
 #define TEXZEL_CONVERT_OPTIONS_INIT {.size = sizeof(texzel_convert_options)}

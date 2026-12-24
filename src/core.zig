@@ -1,6 +1,7 @@
 pub const conversion = @import("core/conversion.zig");
 pub const small_float = @import("core/small_float.zig");
 pub const mips = @import("core/mips.zig");
+pub const resize = @import("core/resize.zig").resize;
 pub const dxgi = @import("core/dxgi.zig");
 pub const format = @import("core/format.zig");
 pub const texture = @import("core/texture.zig");

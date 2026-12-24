@@ -15,6 +15,7 @@ pub const help_edits =
     \\  --dilate N|all          Spread kept colour N texels into empty ones, or fill them all
     \\  --key COLOR             Texels of this colour are empty, not clear ones. #rrggbb or r,g,b
     \\  --swizzle XXXX          Channels from r, g, b, a, 0 or 1, like bgra or rrr1
+    \\  --size WxH              Resize, area averaged down and bicubic up
     \\
 ;
 
@@ -55,6 +56,14 @@ pub fn parseSwizzle(ctx: Ctx, text: []const u8) ![4]texzel.Channel {
         else => return ctx.fail("--swizzle takes r, g, b, a, 0 or 1, not {c}", .{c}),
     };
     return out;
+}
+
+/// `256x128`. Null if either's 0.
+pub fn parseSize(text: []const u8) ?struct { u32, u32 } {
+    const width, const height = std.mem.cutScalar(u8, text, 'x') orelse return null;
+    const w = std.fmt.parseInt(u32, width, 10) catch return null;
+    const h = std.fmt.parseInt(u32, height, 10) catch return null;
+    return if (w == 0 or h == 0) null else .{ w, h };
 }
 
 /// `#rrggbb`, `rrggbb` or `r,g,b` from 0 to 255.
@@ -105,6 +114,9 @@ pub const Output = struct {
             o.key = parseColour(v) orelse return ctx.fail("--key takes #rrggbb or r,g,b, not {s}", .{v});
         } else if (is(arg, &.{"--swizzle"})) {
             o.convert.edits.swizzle = try parseSwizzle(ctx, try args.value(arg));
+        } else if (is(arg, &.{"--size"})) {
+            const v = try args.value(arg);
+            o.convert.size = parseSize(v) orelse return ctx.fail("--size takes a width and height, like 256x128, not {s}", .{v});
         } else if (is(arg, &.{ "--float", "--no-rle" })) {
             o.image_only = o.image_only orelse arg;
             if (is(arg, &.{"--float"})) o.image.float = true else o.image.rle = false;
@@ -141,7 +153,7 @@ pub const Output = struct {
         } else {
             return false;
         }
-        if (!is(arg, &.{ "--dilate", "--key", "--swizzle", "--float", "--no-rle" })) o.texture_only = o.texture_only orelse arg;
+        if (!is(arg, &.{ "--dilate", "--key", "--swizzle", "--size", "--float", "--no-rle" })) o.texture_only = o.texture_only orelse arg;
         return true;
     }
 
@@ -170,6 +182,16 @@ pub const Output = struct {
     /// Writes `image`, stored as `from` has it, edited, as a PNG, BMP, TGA or EXR.
     pub fn writeImage(o: Output, ctx: Ctx, path: []const u8, file: texzel.FileFormat, image: *common.Image, from: Transfer) !void {
         o.convert.edits.apply(ctx.gpa, image) catch |err| return ctx.fail("can't edit: {s}", .{common.describe(err)});
+        if (o.convert.size) |size| {
+            const dims: texzel.core.Dimensions = .{ .width = size[0], .height = size[1] };
+            const resized = texzel.core.resize(ctx.gpa, RGBA32F, image, dims, .{ .srgb = from == .srgb }) catch |err| return ctx.fail("can't resize: {s}", .{common.describe(err)});
+            defer resized.deinit();
+            return writeEdited(o, ctx, path, file, resized, from);
+        }
+        return writeEdited(o, ctx, path, file, image, from);
+    }
+
+    fn writeEdited(o: Output, ctx: Ctx, path: []const u8, file: texzel.FileFormat, image: *common.Image, from: Transfer) !void {
         texzel.retransfer(image.data, from, if (file == .exr) .linear else .srgb);
         try common.writeImage(ctx, path, image, file, o.image);
     }
