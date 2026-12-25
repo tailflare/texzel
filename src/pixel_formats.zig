@@ -218,6 +218,14 @@ pub const B5G5R5A1U = bitpack struct(u16) {
     b: u5 = 0,
 };
 
+/// Alpha on top, blue at the bottom. `VK_FORMAT_A2R10G10B10_UNORM_PACK32`, and D3D9's `A2R10G10B10`.
+pub const A2R10G10B10U = bitpack struct(u32) {
+    b: u10 = 0,
+    g: u10 = 0,
+    r: u10 = 0,
+    a: u2 = 3,
+};
+
 /// Alpha on top, red at the bottom. `DXGI_FORMAT_R10G10B10A2_UNORM`.
 pub const A2B10G10R10U = bitpack struct(u32) {
     r: u10 = 0,
@@ -276,6 +284,7 @@ test "packed format bit layouts" {
         .{ A4R4G4B4U, [3]u32{ 0xFF00, 0xF0F0, 0x000F } },
         .{ R5G5B5A1U, [3]u32{ 0xF801, 0x07C1, 0x003E } },
         .{ A1R5G5B5U, [3]u32{ 0xFC00, 0x83E0, 0x001F } },
+        .{ A2R10G10B10U, [3]u32{ 0xFFF00000, 0xC00FFC00, 0x000003FF } },
         .{ A2B10G10R10U, [3]u32{ 0xC00003FF, 0xC00FFC00, 0x3FF00000 } },
     };
     inline for (cases) |case| {

@@ -190,6 +190,7 @@ pub const Format = enum(u8) {
     astc_12x12_unorm = 148,
     astc_12x12_srgb = 149,
     astc_12x12_sfloat = 150,
+    a2r10g10b10_unorm = 151,
     _,
 
     pub fn info(format: Format) ?Info {
@@ -255,6 +256,7 @@ pub const Format = enum(u8) {
             .r5g5b5a1_unorm => pk("abgr", &.{ 1, 5, 5, 5 }, .unorm, 6, .unknown),
             .b5g5r5a1_unorm => pk("argb", &.{ 1, 5, 5, 5 }, .unorm, 7, .unknown),
             .a1r5g5b5_unorm => pk("bgra", &.{ 5, 5, 5, 1 }, .unorm, 8, .b5g5r5a1_unorm),
+            .a2r10g10b10_unorm => pk("bgra", &.{ 10, 10, 10, 2 }, .unorm, 58, .unknown),
             .a2b10g10r10_unorm => pk("rgba", &.{ 10, 10, 10, 2 }, .unorm, 64, .r10g10b10a2_unorm),
             .a2b10g10r10_uint => pk("rgba", &.{ 10, 10, 10, 2 }, .uint, 68, .r10g10b10a2_uint),
             .b10g11r11_ufloat => pk("rgb", &.{ 11, 11, 10 }, .ufloat, 122, .r11g11b10_float),
@@ -439,6 +441,7 @@ pub const Format = enum(u8) {
             .r5g5b5a1_unorm => pf.R5G5B5A1U,
             .b5g5r5a1_unorm => pf.B5G5R5A1U,
             .a1r5g5b5_unorm => pf.A1R5G5B5U,
+            .a2r10g10b10_unorm => pf.A2R10G10B10U,
             .a2b10g10r10_unorm => pf.A2B10G10R10U,
             .b10g11r11_ufloat => pf.B10G11R11F,
             .e5b9g9r9_ufloat => pf.E5B9G9R9F,
