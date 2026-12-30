@@ -6,8 +6,8 @@
 
     .dependencies = .{
         .stb = .{
-            .url = "git+https://github.com/nothings/stb#6b5799bae8a1fe3792691ef4b72ae26434c3e799",
-            .hash = "N-V-__8AAMNjVQBtQqFTqLXf4ajZ6COgMe1AG_STJHG4jkdj",
+            .url = "git+https://github.com/nothings/stb#21866938dc8288aec83f31bb02e655a0d3847cd7",
+            .hash = "N-V-__8AABpnVQAfc-_Z1Ukln4Ggju_W0TQP6avvfWaPvOBa",
             .lazy = true,
         },
         .bcdec = .{
@@ -26,18 +26,18 @@
             .lazy = true,
         },
         .etcpak = .{
-            .url = "git+https://github.com/wolfpld/etcpak#3d716e1550023dc5ff8b602636af8b76584e0b66",
-            .hash = "N-V-__8AAGQNKQAgCCOGSyxKFhkfyjTD86KDwSkrvFci9Liz",
+            .url = "git+https://github.com/wolfpld/etcpak#c1339e71a19687ea02536c491ec6fc8493c58e80",
+            .hash = "N-V-__8AAOcOKQD85AIxfpfMuwyYXG7CLMNs8frj-YS5Yge4",
             .lazy = true,
         },
         .astcenc = .{
-            .url = "git+https://github.com/ARM-software/astc-encoder#11ca29241fbee55e5e65cfe0f6fc3449d1eaafdd",
-            .hash = "N-V-__8AAP1GgwIRDlxoZ76Zm06X3FMVkFLrQfX4MItjeD_l",
+            .url = "git+https://github.com/ARM-software/astc-encoder#15adc31bc45120cd630e3d937d6277912c0af757",
+            .hash = "N-V-__8AACEchQIyIhV31gWm6IGbtoasadzvRGFA6J__LKTw",
             .lazy = true,
         },
         .translate_c = .{
-            .url = "git+https://codeberg.org/ziglang/translate-c#97e75c54c6a70c7edd0f80ed138c7501f7e6bfdb",
-            .hash = "translate_c-3.0.0-dev.5-Q_BUWrNrBwAUdJRx9GiviM-EpTLd5J3WfRCBdKTnevvD",
+            .url = "git+https://codeberg.org/ziglang/translate-c?ref=main#5868eacbbe906c0e52c1d57426d88f16d5294160",
+            .hash = "translate_c-3.0.0-dev.5-Q_BUWv1rBwBBlrQeVM0mzZH6zv7XJYSu2DY0tFcHKkg8",
         },
     },
 
