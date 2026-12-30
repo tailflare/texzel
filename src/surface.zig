@@ -224,121 +224,127 @@ fn encodeBlocks(c: Codecs, format: Format, comptime Source: type, dimensions: Di
     }
 }
 
-const testing = std.testing;
+const tests = struct {
+    const testing = std.testing;
 
-test "surfaces decode like their blocks do" {
-    const texzel = @import("texzel.zig");
-    const read = @import("testing.zig").readResource;
-    const dims: Dimensions = .{ .width = 512, .height = 512 };
-    inline for (.{ .{ "ziggy.astc6x5", Format.astc_6x5_unorm, Codecs.astc_6x5 }, .{ "ziggy.bc7", Format.bc7_unorm, Codecs.bc7 } }) |case| {
-        const blocks = try read(case[0]);
-        defer testing.allocator.free(blocks);
-        const image = try decodeSurface(testing.allocator, pf.RGBA8U, case[1], dims, blocks, .{});
-        defer image.deinit();
-        const direct = try texzel.decode(testing.allocator, case[2], pf.RGBA8U, dims, blocks, .{});
-        defer direct.deinit();
-        try testing.expectEqualSlices(u8, direct.asBuffer(), image.asBuffer());
+    test "surfaces decode like their blocks do" {
+        const texzel = @import("texzel.zig");
+        const read = @import("testing.zig").readResource;
+        const dims: Dimensions = .{ .width = 512, .height = 512 };
+        inline for (.{ .{ "ziggy.astc6x5", Format.astc_6x5_unorm, Codecs.astc_6x5 }, .{ "ziggy.bc7", Format.bc7_unorm, Codecs.bc7 } }) |case| {
+            const blocks = try read(case[0]);
+            defer testing.allocator.free(blocks);
+            const image = try decodeSurface(testing.allocator, pf.RGBA8U, case[1], dims, blocks, .{});
+            defer image.deinit();
+            const direct = try texzel.decode(testing.allocator, case[2], pf.RGBA8U, dims, blocks, .{});
+            defer direct.deinit();
+            try testing.expectEqualSlices(u8, direct.asBuffer(), image.asBuffer());
+        }
+
+        // BC1 without alpha: its transparent black is plain black
+        const block = [_]u8{ 0, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
+        const rgb = try decodeSurface(testing.allocator, pf.RGBA8U, .bc1_rgb_unorm, .{ .width = 4, .height = 4 }, &block, .{});
+        defer rgb.deinit();
+        try testing.expectEqual(pf.RGBA8U{ .r = 0, .g = 0, .b = 0, .a = 255 }, rgb.data[0]);
+
+        // B5G6R5 has blue on top, and B8G8R8 is in memory order
+        const b5g6r5 = try decodeSurface(testing.allocator, pf.RGBA8U, .b5g6r5_unorm, .{ .width = 2, .height = 1 }, &.{ 0x1F, 0x00, 0x00, 0xF8 }, .{});
+        defer b5g6r5.deinit();
+        try testing.expectEqualSlices(pf.RGBA8U, &.{ .{ .r = 255 }, .{ .b = 255 } }, b5g6r5.data);
+        const bgr = try decodeSurface(testing.allocator, pf.RGBA8U, .b8g8r8_srgb, .{ .width = 1, .height = 1 }, &.{ 1, 2, 3 }, .{});
+        defer bgr.deinit();
+        try testing.expectEqual(pf.RGBA8U{ .r = 3, .g = 2, .b = 1 }, bgr.data[0]);
+
+        try testing.expectError(error.TruncatedData, decodeSurface(testing.allocator, pf.RGBA8U, .r8g8b8_unorm, .{ .width = 2, .height = 1 }, &.{ 1, 2, 3 }, .{}));
     }
 
-    // BC1 without alpha: its transparent black is plain black
-    const block = [_]u8{ 0, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
-    const rgb = try decodeSurface(testing.allocator, pf.RGBA8U, .bc1_rgb_unorm, .{ .width = 4, .height = 4 }, &block, .{});
-    defer rgb.deinit();
-    try testing.expectEqual(pf.RGBA8U{ .r = 0, .g = 0, .b = 0, .a = 255 }, rgb.data[0]);
-
-    // B5G6R5 has blue on top, and B8G8R8 is in memory order
-    const b5g6r5 = try decodeSurface(testing.allocator, pf.RGBA8U, .b5g6r5_unorm, .{ .width = 2, .height = 1 }, &.{ 0x1F, 0x00, 0x00, 0xF8 }, .{});
-    defer b5g6r5.deinit();
-    try testing.expectEqualSlices(pf.RGBA8U, &.{ .{ .r = 255 }, .{ .b = 255 } }, b5g6r5.data);
-    const bgr = try decodeSurface(testing.allocator, pf.RGBA8U, .b8g8r8_srgb, .{ .width = 1, .height = 1 }, &.{ 1, 2, 3 }, .{});
-    defer bgr.deinit();
-    try testing.expectEqual(pf.RGBA8U{ .r = 3, .g = 2, .b = 1 }, bgr.data[0]);
-
-    try testing.expectError(error.TruncatedData, decodeSurface(testing.allocator, pf.RGBA8U, .r8g8b8_unorm, .{ .width = 2, .height = 1 }, &.{ 1, 2, 3 }, .{}));
-}
-
-test "surfaces decode from any pitch" {
-    const gpa = testing.allocator;
-    // Two BGRX texels a row, rows 12 bytes apart
-    const bgrx = [_]u8{ 10, 20, 30, 0, 40, 50, 60, 0, 99, 99, 99, 99, 1, 2, 3, 0, 4, 5, 6, 0 };
-    const image = try decodeSurface(gpa, pf.RGBA8U, .b8g8r8x8_unorm, .{ .width = 2, .height = 2 }, &bgrx, .{ .pitch = 12 });
-    defer image.deinit();
-    try testing.expectEqualSlices(pf.RGBA8U, &.{ .{ .r = 30, .g = 20, .b = 10, .a = 255 }, .{ .r = 60, .g = 50, .b = 40, .a = 255 }, .{ .r = 3, .g = 2, .b = 1, .a = 255 }, .{ .r = 6, .g = 5, .b = 4, .a = 255 } }, image.data);
-
-    // A red BC1 block, its row padded to 16 bytes
-    const bc1 = [_]u8{ 0x00, 0xF8, 0x00, 0xF8, 0, 0, 0, 0 } ++ @as([8]u8, @splat(0xEE));
-    const red = try decodeSurface(gpa, pf.RGBA16F, .bc1_rgba_unorm, .{ .width = 3, .height = 3 }, &bc1, .{ .pitch = 16 });
-    defer red.deinit();
-    for (red.data) |t| try testing.expectEqual(pf.RGBA16F{ .r = 1, .g = 0, .b = 0, .a = 1 }, t);
-
-    const halves = [_]f16{ 0.5, -2 };
-    const r16f = try decodeSurface(gpa, pf.RGBA16F, .r16_sfloat, .{ .width = 2, .height = 1 }, std.mem.sliceAsBytes(&halves), .{ .pitch = 4 });
-    defer r16f.deinit();
-    try testing.expectEqual(pf.RGBA16F{ .r = -2, .g = 0, .b = 0, .a = 1 }, r16f.data[1]);
-
-    try testing.expectError(error.TruncatedData, decodeSurface(gpa, pf.RGBA8U, .r8g8b8a8_unorm, .{ .width = 2, .height = 3 }, &bgrx, .{ .pitch = 8 }));
-    try testing.expectError(error.InvalidPitch, decodeSurface(gpa, pf.RGBA8U, .r8g8b8a8_unorm, .{ .width = 2, .height = 1 }, &bgrx, .{ .pitch = 7 }));
-    try testing.expectError(error.UnsupportedFormat, decodeSurface(gpa, pf.RGBA8U, .d32_sfloat_s8_uint, .{ .width = 1, .height = 1 }, &bgrx, .{}));
-}
-
-test "every format decodes, and those that encode come back" {
-    const zeros: [16 * 16]u8 = @splat(0);
-    for (std.enums.values(Format)) |f| {
-        const image = decodeSurface(testing.allocator, pf.RGBA32F, f, .{ .width = 4, .height = 4 }, &zeros, .{}) catch |err| {
-            try testing.expectEqual(error.UnsupportedFormat, err);
-            try testing.expect(f.info().?.numeric == .uint or f.info().?.numeric == .sint or f.info().?.layout == .blocks);
-            continue;
-        };
+    test "surfaces decode from any pitch" {
+        const gpa = testing.allocator;
+        // Two BGRX texels a row, rows 12 bytes apart
+        const bgrx = [_]u8{ 10, 20, 30, 0, 40, 50, 60, 0, 99, 99, 99, 99, 1, 2, 3, 0, 4, 5, 6, 0 };
+        const image = try decodeSurface(gpa, pf.RGBA8U, .b8g8r8x8_unorm, .{ .width = 2, .height = 2 }, &bgrx, .{ .pitch = 12 });
         defer image.deinit();
-        const bytes = encodeSurface(testing.allocator, f, pf.RGBA32F, image, .{ .quality = .fast }) catch |err| {
-            try testing.expectEqual(error.UnsupportedFormat, err);
-            try testing.expect(std.mem.startsWith(u8, @tagName(f), "astc"));
-            continue;
-        };
-        defer testing.allocator.free(bytes);
-        try testing.expectEqual(f.imageSize(image.dimensions), bytes.len);
+        try testing.expectEqualSlices(pf.RGBA8U, &.{ .{ .r = 30, .g = 20, .b = 10, .a = 255 }, .{ .r = 60, .g = 50, .b = 40, .a = 255 }, .{ .r = 3, .g = 2, .b = 1, .a = 255 }, .{ .r = 6, .g = 5, .b = 4, .a = 255 } }, image.data);
+
+        // A red BC1 block, its row padded to 16 bytes
+        const bc1 = [_]u8{ 0x00, 0xF8, 0x00, 0xF8, 0, 0, 0, 0 } ++ @as([8]u8, @splat(0xEE));
+        const red = try decodeSurface(gpa, pf.RGBA16F, .bc1_rgba_unorm, .{ .width = 3, .height = 3 }, &bc1, .{ .pitch = 16 });
+        defer red.deinit();
+        for (red.data) |t| try testing.expectEqual(pf.RGBA16F{ .r = 1, .g = 0, .b = 0, .a = 1 }, t);
+
+        const halves = [_]f16{ 0.5, -2 };
+        const r16f = try decodeSurface(gpa, pf.RGBA16F, .r16_sfloat, .{ .width = 2, .height = 1 }, std.mem.sliceAsBytes(&halves), .{ .pitch = 4 });
+        defer r16f.deinit();
+        try testing.expectEqual(pf.RGBA16F{ .r = -2, .g = 0, .b = 0, .a = 1 }, r16f.data[1]);
+
+        try testing.expectError(error.TruncatedData, decodeSurface(gpa, pf.RGBA8U, .r8g8b8a8_unorm, .{ .width = 2, .height = 3 }, &bgrx, .{ .pitch = 8 }));
+        try testing.expectError(error.InvalidPitch, decodeSurface(gpa, pf.RGBA8U, .r8g8b8a8_unorm, .{ .width = 2, .height = 1 }, &bgrx, .{ .pitch = 7 }));
+        try testing.expectError(error.UnsupportedFormat, decodeSurface(gpa, pf.RGBA8U, .d32_sfloat_s8_uint, .{ .width = 1, .height = 1 }, &bgrx, .{}));
     }
 
-    // A gradient through BC7 and back, and through 5:6:5
-    const gradient = try RawImageData(pf.RGBA8U).init(testing.allocator, .{ .width = 8, .height = 8 });
-    defer gradient.deinit();
-    for (gradient.data, 0..) |*t, i| t.* = .{ .r = @intCast(i * 4), .g = 128, .b = @intCast(255 - i * 4) };
-    inline for (.{ Format.bc7_srgb, Format.r5g6b5_unorm }) |f| {
-        const bytes = try encodeSurface(testing.allocator, f, pf.RGBA8U, gradient, .{ .opaque_ = true });
-        defer testing.allocator.free(bytes);
-        const back = try decodeSurface(testing.allocator, pf.RGBA8U, f, gradient.dimensions, bytes, .{});
+    test "every format decodes, and those that encode come back" {
+        const zeros: [16 * 16]u8 = @splat(0);
+        for (std.enums.values(Format)) |f| {
+            const image = decodeSurface(testing.allocator, pf.RGBA32F, f, .{ .width = 4, .height = 4 }, &zeros, .{}) catch |err| {
+                try testing.expectEqual(error.UnsupportedFormat, err);
+                try testing.expect(f.info().?.numeric == .uint or f.info().?.numeric == .sint or f.info().?.layout == .blocks);
+                continue;
+            };
+            defer image.deinit();
+            const bytes = encodeSurface(testing.allocator, f, pf.RGBA32F, image, .{ .quality = .fast }) catch |err| {
+                try testing.expectEqual(error.UnsupportedFormat, err);
+                try testing.expect(std.mem.startsWith(u8, @tagName(f), "astc"));
+                continue;
+            };
+            defer testing.allocator.free(bytes);
+            try testing.expectEqual(f.imageSize(image.dimensions), bytes.len);
+        }
+
+        // A gradient through BC7 and back, and through 5:6:5
+        const gradient = try RawImageData(pf.RGBA8U).init(testing.allocator, .{ .width = 8, .height = 8 });
+        defer gradient.deinit();
+        for (gradient.data, 0..) |*t, i| t.* = .{ .r = @intCast(i * 4), .g = 128, .b = @intCast(255 - i * 4) };
+        inline for (.{ Format.bc7_srgb, Format.r5g6b5_unorm }) |f| {
+            const bytes = try encodeSurface(testing.allocator, f, pf.RGBA8U, gradient, .{ .opaque_ = true });
+            defer testing.allocator.free(bytes);
+            const back = try decodeSurface(testing.allocator, pf.RGBA8U, f, gradient.dimensions, bytes, .{});
+            defer back.deinit();
+            for (gradient.data, back.data) |want, got| try testing.expect(@abs(@as(i16, want.r) - got.r) <= 8);
+        }
+    }
+
+    test "surfaces decode and encode into buffers of your own" {
+        const texzel = @import("texzel.zig");
+        const gpa = testing.allocator;
+        const data = try @import("testing.zig").readResource("ziggy.rgba");
+        defer gpa.free(data);
+        const dims: Dimensions = .{ .width = 512, .height = 512 };
+        const image = try texzel.rawImageFromBuffer(gpa, pf.RGBA8U, dims, data);
+        defer image.deinit();
+
+        // The same bytes as the allocating encode
+        const want = try encodeSurface(gpa, .bc1_rgba_unorm, pf.RGBA8U, image, .{});
+        defer gpa.free(want);
+        var bc1: [512 * 512 / 2]u8 = undefined;
+        try encodeSurfaceInto(.bc1_rgba_unorm, pf.RGBA8U, dims, image.data, &bc1, .{});
+        try testing.expectEqualSlices(u8, want, &bc1);
+        try testing.expectError(error.DestinationTooSmall, encodeSurfaceInto(.bc1_rgba_unorm, pf.RGBA8U, dims, image.data, bc1[1..], .{}));
+
+        // Pitched block rows decode in place, the same as packed ones
+        const back = try decodeSurface(gpa, pf.RGBA8U, .bc1_rgba_unorm, dims, &bc1, .{});
         defer back.deinit();
-        for (gradient.data, back.data) |want, got| try testing.expect(@abs(@as(i16, want.r) - got.r) <= 8);
+        const row = 128 * 8;
+        const pitched = try gpa.alloc(u8, 128 * (row + 24));
+        defer gpa.free(pitched);
+        for (0..128) |r| @memcpy(pitched[r * (row + 24) ..][0..row], bc1[r * row ..][0..row]);
+        const pixels = try gpa.alloc(pf.RGBA8U, dims.size());
+        defer gpa.free(pixels);
+        try decodeSurfaceInto(pf.RGBA8U, .bc1_rgba_unorm, dims, pitched, pixels, .{ .pitch = row + 24 });
+        try testing.expectEqualSlices(pf.RGBA8U, back.data, pixels);
+        try testing.expectError(error.DestinationTooSmall, decodeSurfaceInto(pf.RGBA8U, .bc1_rgba_unorm, dims, &bc1, pixels[1..], .{}));
     }
-}
+};
 
-test "surfaces decode and encode into buffers of your own" {
-    const texzel = @import("texzel.zig");
-    const gpa = testing.allocator;
-    const data = try @import("testing.zig").readResource("ziggy.rgba");
-    defer gpa.free(data);
-    const dims: Dimensions = .{ .width = 512, .height = 512 };
-    const image = try texzel.rawImageFromBuffer(gpa, pf.RGBA8U, dims, data);
-    defer image.deinit();
-
-    // The same bytes as the allocating encode
-    const want = try encodeSurface(gpa, .bc1_rgba_unorm, pf.RGBA8U, image, .{});
-    defer gpa.free(want);
-    var bc1: [512 * 512 / 2]u8 = undefined;
-    try encodeSurfaceInto(.bc1_rgba_unorm, pf.RGBA8U, dims, image.data, &bc1, .{});
-    try testing.expectEqualSlices(u8, want, &bc1);
-    try testing.expectError(error.DestinationTooSmall, encodeSurfaceInto(.bc1_rgba_unorm, pf.RGBA8U, dims, image.data, bc1[1..], .{}));
-
-    // Pitched block rows decode in place, the same as packed ones
-    const back = try decodeSurface(gpa, pf.RGBA8U, .bc1_rgba_unorm, dims, &bc1, .{});
-    defer back.deinit();
-    const row = 128 * 8;
-    const pitched = try gpa.alloc(u8, 128 * (row + 24));
-    defer gpa.free(pitched);
-    for (0..128) |r| @memcpy(pitched[r * (row + 24) ..][0..row], bc1[r * row ..][0..row]);
-    const pixels = try gpa.alloc(pf.RGBA8U, dims.size());
-    defer gpa.free(pixels);
-    try decodeSurfaceInto(pf.RGBA8U, .bc1_rgba_unorm, dims, pitched, pixels, .{ .pitch = row + 24 });
-    try testing.expectEqualSlices(pf.RGBA8U, back.data, pixels);
-    try testing.expectError(error.DestinationTooSmall, decodeSurfaceInto(pf.RGBA8U, .bc1_rgba_unorm, dims, &bc1, pixels[1..], .{}));
+test {
+    _ = tests;
 }

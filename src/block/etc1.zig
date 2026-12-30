@@ -3,7 +3,6 @@ const std = @import("std");
 const etc = @import("etc_common.zig");
 
 const RGBA8U = @import("../pixel_formats.zig").RGBA8U;
-const testing = @import("../testing.zig");
 
 /// ETC1 RGB. Every ETC1 block is also a valid ETC2 RGB block.
 pub const ETC1Block = extern struct {
@@ -29,13 +28,21 @@ pub const ETC1Block = extern struct {
     }
 };
 
-test "etc1 decode" {
-    try testing.expectDecodeHash(.etc1, RGBA8U, "ziggy.etc1", .{ .width = 512, .height = 512 }, .{}, 0x6E66B7E9);
-    try testing.expectDecodeHash(.etc1, RGBA8U, "night.etc1", .{ .width = 1024, .height = 512 }, .{}, 0x6F27804A);
-}
+const tests = struct {
+    const testing = @import("../testing.zig");
 
-test "etc1 encode" {
-    try testing.expectEncodeHash(.etc1, RGBA8U, "ziggy.rgba", .{ .width = 512, .height = 512 }, .{}, 0x5A673E73);
-    try testing.expectEncodeHash(.etc1, RGBA8U, "night.rgba", .{ .width = 1024, .height = 512 }, .{}, 0x8E8B67F9);
-    try testing.expectRoundTripPsnr(.etc1, RGBA8U, "night.rgba", .{ .width = 1024, .height = 512 }, 40.0);
+    test "etc1 decode" {
+        try testing.expectDecodeHash(.etc1, RGBA8U, "ziggy.etc1", .{ .width = 512, .height = 512 }, .{}, 0x6E66B7E9);
+        try testing.expectDecodeHash(.etc1, RGBA8U, "night.etc1", .{ .width = 1024, .height = 512 }, .{}, 0x6F27804A);
+    }
+
+    test "etc1 encode" {
+        try testing.expectEncodeHash(.etc1, RGBA8U, "ziggy.rgba", .{ .width = 512, .height = 512 }, .{}, 0x5A673E73);
+        try testing.expectEncodeHash(.etc1, RGBA8U, "night.rgba", .{ .width = 1024, .height = 512 }, .{}, 0x8E8B67F9);
+        try testing.expectRoundTripPsnr(.etc1, RGBA8U, "night.rgba", .{ .width = 1024, .height = 512 }, 40.0);
+    }
+};
+
+test {
+    _ = tests;
 }

@@ -214,153 +214,159 @@ fn convert(allocator: std.mem.Allocator, comptime To: type, image: anytype) Erro
     return image.convertTo(allocator, To) catch |err| if (err == error.OutOfMemory) error.OutOfMemory else error.InvalidImage;
 }
 
-test "read and write" {
-    const testing = std.testing;
-    const gpa = testing.allocator;
-    var halves = [_]pixel_formats.RGB16F{ .{ .r = 1, .g = 1, .b = 0 }, .{ .r = 0, .g = 0, .b = 1 } };
-    const image: RawImageData(pixel_formats.RGB16F) = .{ .allocator = gpa, .dimensions = .{ .width = 2, .height = 1 }, .data = &halves };
+const tests = struct {
+    test "read and write" {
+        const testing = std.testing;
+        const gpa = testing.allocator;
+        var halves = [_]pixel_formats.RGB16F{ .{ .r = 1, .g = 1, .b = 0 }, .{ .r = 0, .g = 0, .b = 1 } };
+        const image: RawImageData(pixel_formats.RGB16F) = .{ .allocator = gpa, .dimensions = .{ .width = 2, .height = 1 }, .data = &halves };
 
-    const file = try write(gpa, .exr, pixel_formats.RGB16F, &image, .{ .compression = .rle });
-    defer gpa.free(file);
-    const from_exr = try read(gpa, pixel_formats.RGB16F, file, .{});
-    defer from_exr.deinit();
-    try testing.expectEqualSlices(pixel_formats.RGB16F, &halves, from_exr.data);
-
-    inline for (.{ .png, .bmp, .tga }) |format| {
-        const other = try write(gpa, format, pixel_formats.RGB16F, &image, .{});
-        defer gpa.free(other);
-        const back = try read(gpa, pixel_formats.RGB16F, other, .{});
-        defer back.deinit();
-        try testing.expectEqualSlices(pixel_formats.RGB16F, &halves, back.data);
-        try testing.expectError(error.TooBig, read(gpa, pixel_formats.RGBA8U, other, .{ .max_side = 1 }));
-    }
-    try testing.expectError(error.UnsupportedFormat, read(gpa, pixel_formats.RGBA8U, "GIF89a", .{}));
-}
-
-test "files from another writer match its own decode" {
-    const resources = @import("testing.zig");
-    // Made with Pillow from `ziggy.rgba` shrunk to 37 by 29, with CRC32s of Pillow's RGBA decode of each
-    const files = [_]struct { []const u8, u32 }{
-        .{ "ziggy_rgba.png", 0x32c629b0 },
-        .{ "ziggy_rgb.png", 0xabb32cd3 },
-        .{ "ziggy_gray.png", 0x4a22e8dd },
-        .{ "ziggy_gray_alpha.png", 0xd357edbe },
-        .{ "ziggy_palette.png", 0x3f76ee82 },
-        .{ "ziggy_palette4.png", 0xc59aaa99 },
-        .{ "ziggy_1bit.png", 0xeae73bb4 },
-        .{ "ziggy_rgb.bmp", 0xabb32cd3 },
-        // 32 bit with no masks: Pillow drops the alpha, but it's set, so it's kept as most readers do
-        .{ "ziggy_rgba.bmp", 0x32c629b0 },
-        .{ "ziggy_palette.bmp", 0xc59aaa99 },
-        .{ "ziggy_1bit.bmp", 0xeae73bb4 },
-        .{ "ziggy_rgb.tga", 0xabb32cd3 },
-        .{ "ziggy_rgba_rle.tga", 0x32c629b0 },
-        .{ "ziggy_gray_rle.tga", 0x4a22e8dd },
-        .{ "ziggy_palette.tga", 0xc59aaa99 },
-        .{ "ziggy_rgba_top.tga", 0x32c629b0 },
-        .{ "ziggy_444.jpg", 0x9aa78602 },
-        .{ "ziggy_422.jpg", 0x4cf992c4 },
-        .{ "ziggy_420.jpg", 0x66e99f2c },
-        .{ "ziggy_gray.jpg", 0xdf933e75 },
-        .{ "ziggy_progressive.jpg", 0x66e99f2c },
-        .{ "ziggy_restart.jpg", 0x66e99f2c },
-        .{ "ziggy_rgb.jpg", 0x3e025df4 },
-        .{ "ziggy_cmyk.jpg", 0x74b12e07 },
-    };
-    for (files) |file| {
-        var path: [64]u8 = undefined;
-        const bytes = try resources.readResource(try std.fmt.bufPrint(&path, "files/{s}", .{file[0]}));
-        defer std.testing.allocator.free(bytes);
-        const image = try read(std.testing.allocator, pixel_formats.RGBA8U, bytes, .{});
-        defer image.deinit();
-        std.testing.expectEqual(file[1], std.hash.Crc32.hash(image.asBuffer())) catch |err| {
-            std.debug.print("{s}\n", .{file[0]});
-            return err;
-        };
-    }
-}
-
-test "a texture goes from DDS to KTX2 and back unchanged" {
-    const gpa = std.testing.allocator;
-    const core = @import("core.zig");
-    const shape: core.Shape = .{ .format = .bc7_srgb, .width = 8, .height = 8, .levels = 4, .layers = 1, .cube = true, .alpha = .premultiplied };
-    const bytes = try gpa.alloc(u8, shape.dataSize());
-    defer gpa.free(bytes);
-    for (bytes, 0..) |*b, i| b.* = @truncate(i * 3);
-
-    var first: std.Io.Writer.Allocating = .init(gpa);
-    defer first.deinit();
-    try dds.write(&first.writer, try core.Texture.view(shape, .item_major, bytes), .{});
-    const from_dds = try dds.parse(first.written(), .{});
-
-    var middle: std.Io.Writer.Allocating = .init(gpa);
-    defer middle.deinit();
-    try ktx2.write(gpa, &middle.writer, from_dds, .{ .supercompression = .zlib });
-    var from_ktx2 = try ktx2.parse(gpa, middle.written(), .{});
-    defer from_ktx2.deinit();
-    try std.testing.expectEqualDeep(shape, from_ktx2.shape);
-
-    var last: std.Io.Writer.Allocating = .init(gpa);
-    defer last.deinit();
-    try dds.write(&last.writer, from_ktx2, .{});
-    try std.testing.expectEqualSlices(u8, first.written(), last.written());
-}
-
-test "any file reads as a texture, and textures past the limits are refused" {
-    const gpa = std.testing.allocator;
-    const core = @import("core.zig");
-    var rgba = [_]pixel_formats.RGBA8U{ .{ .r = 1 }, .{ .g = 2 } };
-    const image: RawImageData(pixel_formats.RGBA8U) = .{ .allocator = gpa, .dimensions = .{ .width = 2, .height = 1 }, .data = &rgba };
-    const file = try write(gpa, .png, pixel_formats.RGBA8U, &image, .{});
-    defer gpa.free(file);
-    var from_png = try readTexture(gpa, file, .{});
-    defer from_png.deinit();
-    try std.testing.expectEqual(core.Format.r8g8b8a8_srgb, from_png.shape.format);
-    try std.testing.expectEqualSlices(u8, std.mem.sliceAsBytes(&rgba), try from_png.surface(0, 0));
-
-    // A 4096 x 4096 RGBA float array of 64, written zlib compressed so it's small
-    const shape: core.Shape = .{ .format = .r32g32b32a32_sfloat, .width = 4096, .height = 4096, .layers = 64 };
-    var levels: std.Io.Writer.Allocating = .init(gpa);
-    defer levels.deinit();
-    try ktx2.write(gpa, &levels.writer, try core.Texture.view(.{ .format = .r8_unorm, .width = 1 }, .level_major, &.{0}), .{ .supercompression = .zlib });
-    // Claims the big shape, so it's refused before anything that size is made
-    const bytes = levels.written();
-    std.mem.writeInt(u32, bytes[12..16], 109, .little);
-    std.mem.writeInt(u32, bytes[20..24], shape.width, .little);
-    std.mem.writeInt(u32, bytes[24..28], shape.height, .little);
-    std.mem.writeInt(u32, bytes[32..36], shape.layers, .little);
-    try std.testing.expectError(error.TooBig, readTexture(gpa, bytes, .{}));
-    try std.testing.expectError(error.TooBig, readTexture(gpa, file, .{ .max_side = 1 }));
-
-    // A DDS's first surface reads as an image
-    var dds_file: std.Io.Writer.Allocating = .init(gpa);
-    defer dds_file.deinit();
-    try dds.write(&dds_file.writer, from_png, .{});
-    const first = try read(gpa, pixel_formats.RGBA8U, dds_file.written(), .{});
-    defer first.deinit();
-    try std.testing.expectEqualSlices(pixel_formats.RGBA8U, &rgba, first.data);
-}
-
-test "any texture writes as any file, images taking one surface" {
-    const gpa = std.testing.allocator;
-    const core = @import("core.zig");
-    // A 2 level cube, each face its own grey
-    var cube = try core.Texture.alloc(gpa, .{ .format = .r8g8b8a8_unorm, .width = 2, .height = 2, .levels = 2, .cube = true }, .item_major);
-    defer cube.deinit();
-    for (0..6) |face| for (0..2) |level| @memset(try cube.surfaceMut(face, @intCast(level)), @intCast(face * 40));
-
-    inline for (.{ Kind.dds, Kind.ktx2 }) |kind| {
-        const file = try writeTexture(gpa, cube, kind, .{});
+        const file = try write(gpa, .exr, pixel_formats.RGB16F, &image, .{ .compression = .rle });
         defer gpa.free(file);
-        var back = try readTexture(gpa, file, .{});
-        defer back.deinit();
-        try std.testing.expectEqualDeep(cube.shape, back.shape);
+        const from_exr = try read(gpa, pixel_formats.RGB16F, file, .{});
+        defer from_exr.deinit();
+        try testing.expectEqualSlices(pixel_formats.RGB16F, &halves, from_exr.data);
+
+        inline for (.{ .png, .bmp, .tga }) |format| {
+            const other = try write(gpa, format, pixel_formats.RGB16F, &image, .{});
+            defer gpa.free(other);
+            const back = try read(gpa, pixel_formats.RGB16F, other, .{});
+            defer back.deinit();
+            try testing.expectEqualSlices(pixel_formats.RGB16F, &halves, back.data);
+            try testing.expectError(error.TooBig, read(gpa, pixel_formats.RGBA8U, other, .{ .max_side = 1 }));
+        }
+        try testing.expectError(error.UnsupportedFormat, read(gpa, pixel_formats.RGBA8U, "GIF89a", .{}));
     }
-    const png_file = try writeTexture(gpa, cube, .png, .{ .item = 3, .level = 1 });
-    defer gpa.free(png_file);
-    const face = try read(gpa, pixel_formats.RGBA8U, png_file, .{});
-    defer face.deinit();
-    try std.testing.expectEqual(1, face.dimensions.width);
-    try std.testing.expectEqual(120, face.data[0].r);
-    try std.testing.expectError(error.OutOfRange, writeTexture(gpa, cube, .png, .{ .level = 2 }));
+
+    test "files from another writer match its own decode" {
+        const resources = @import("testing.zig");
+        // Made with Pillow from `ziggy.rgba` shrunk to 37 by 29, with CRC32s of Pillow's RGBA decode of each
+        const files = [_]struct { []const u8, u32 }{
+            .{ "ziggy_rgba.png", 0x32c629b0 },
+            .{ "ziggy_rgb.png", 0xabb32cd3 },
+            .{ "ziggy_gray.png", 0x4a22e8dd },
+            .{ "ziggy_gray_alpha.png", 0xd357edbe },
+            .{ "ziggy_palette.png", 0x3f76ee82 },
+            .{ "ziggy_palette4.png", 0xc59aaa99 },
+            .{ "ziggy_1bit.png", 0xeae73bb4 },
+            .{ "ziggy_rgb.bmp", 0xabb32cd3 },
+            // 32 bit with no masks: Pillow drops the alpha, but it's set, so it's kept as most readers do
+            .{ "ziggy_rgba.bmp", 0x32c629b0 },
+            .{ "ziggy_palette.bmp", 0xc59aaa99 },
+            .{ "ziggy_1bit.bmp", 0xeae73bb4 },
+            .{ "ziggy_rgb.tga", 0xabb32cd3 },
+            .{ "ziggy_rgba_rle.tga", 0x32c629b0 },
+            .{ "ziggy_gray_rle.tga", 0x4a22e8dd },
+            .{ "ziggy_palette.tga", 0xc59aaa99 },
+            .{ "ziggy_rgba_top.tga", 0x32c629b0 },
+            .{ "ziggy_444.jpg", 0x9aa78602 },
+            .{ "ziggy_422.jpg", 0x4cf992c4 },
+            .{ "ziggy_420.jpg", 0x66e99f2c },
+            .{ "ziggy_gray.jpg", 0xdf933e75 },
+            .{ "ziggy_progressive.jpg", 0x66e99f2c },
+            .{ "ziggy_restart.jpg", 0x66e99f2c },
+            .{ "ziggy_rgb.jpg", 0x3e025df4 },
+            .{ "ziggy_cmyk.jpg", 0x74b12e07 },
+        };
+        for (files) |file| {
+            var path: [64]u8 = undefined;
+            const bytes = try resources.readResource(try std.fmt.bufPrint(&path, "files/{s}", .{file[0]}));
+            defer std.testing.allocator.free(bytes);
+            const image = try read(std.testing.allocator, pixel_formats.RGBA8U, bytes, .{});
+            defer image.deinit();
+            std.testing.expectEqual(file[1], std.hash.Crc32.hash(image.asBuffer())) catch |err| {
+                std.debug.print("{s}\n", .{file[0]});
+                return err;
+            };
+        }
+    }
+
+    test "a texture goes from DDS to KTX2 and back unchanged" {
+        const gpa = std.testing.allocator;
+        const core = @import("core.zig");
+        const shape: core.Shape = .{ .format = .bc7_srgb, .width = 8, .height = 8, .levels = 4, .layers = 1, .cube = true, .alpha = .premultiplied };
+        const bytes = try gpa.alloc(u8, shape.dataSize());
+        defer gpa.free(bytes);
+        for (bytes, 0..) |*b, i| b.* = @truncate(i * 3);
+
+        var first: std.Io.Writer.Allocating = .init(gpa);
+        defer first.deinit();
+        try dds.write(&first.writer, try core.Texture.view(shape, .item_major, bytes), .{});
+        const from_dds = try dds.parse(first.written(), .{});
+
+        var middle: std.Io.Writer.Allocating = .init(gpa);
+        defer middle.deinit();
+        try ktx2.write(gpa, &middle.writer, from_dds, .{ .supercompression = .zlib });
+        var from_ktx2 = try ktx2.parse(gpa, middle.written(), .{});
+        defer from_ktx2.deinit();
+        try std.testing.expectEqualDeep(shape, from_ktx2.shape);
+
+        var last: std.Io.Writer.Allocating = .init(gpa);
+        defer last.deinit();
+        try dds.write(&last.writer, from_ktx2, .{});
+        try std.testing.expectEqualSlices(u8, first.written(), last.written());
+    }
+
+    test "any file reads as a texture, and textures past the limits are refused" {
+        const gpa = std.testing.allocator;
+        const core = @import("core.zig");
+        var rgba = [_]pixel_formats.RGBA8U{ .{ .r = 1 }, .{ .g = 2 } };
+        const image: RawImageData(pixel_formats.RGBA8U) = .{ .allocator = gpa, .dimensions = .{ .width = 2, .height = 1 }, .data = &rgba };
+        const file = try write(gpa, .png, pixel_formats.RGBA8U, &image, .{});
+        defer gpa.free(file);
+        var from_png = try readTexture(gpa, file, .{});
+        defer from_png.deinit();
+        try std.testing.expectEqual(core.Format.r8g8b8a8_srgb, from_png.shape.format);
+        try std.testing.expectEqualSlices(u8, std.mem.sliceAsBytes(&rgba), try from_png.surface(0, 0));
+
+        // A 4096 x 4096 RGBA float array of 64, written zlib compressed so it's small
+        const shape: core.Shape = .{ .format = .r32g32b32a32_sfloat, .width = 4096, .height = 4096, .layers = 64 };
+        var levels: std.Io.Writer.Allocating = .init(gpa);
+        defer levels.deinit();
+        try ktx2.write(gpa, &levels.writer, try core.Texture.view(.{ .format = .r8_unorm, .width = 1 }, .level_major, &.{0}), .{ .supercompression = .zlib });
+        // Claims the big shape, so it's refused before anything that size is made
+        const bytes = levels.written();
+        std.mem.writeInt(u32, bytes[12..16], 109, .little);
+        std.mem.writeInt(u32, bytes[20..24], shape.width, .little);
+        std.mem.writeInt(u32, bytes[24..28], shape.height, .little);
+        std.mem.writeInt(u32, bytes[32..36], shape.layers, .little);
+        try std.testing.expectError(error.TooBig, readTexture(gpa, bytes, .{}));
+        try std.testing.expectError(error.TooBig, readTexture(gpa, file, .{ .max_side = 1 }));
+
+        // A DDS's first surface reads as an image
+        var dds_file: std.Io.Writer.Allocating = .init(gpa);
+        defer dds_file.deinit();
+        try dds.write(&dds_file.writer, from_png, .{});
+        const first = try read(gpa, pixel_formats.RGBA8U, dds_file.written(), .{});
+        defer first.deinit();
+        try std.testing.expectEqualSlices(pixel_formats.RGBA8U, &rgba, first.data);
+    }
+
+    test "any texture writes as any file, images taking one surface" {
+        const gpa = std.testing.allocator;
+        const core = @import("core.zig");
+        // A 2 level cube, each face its own grey
+        var cube = try core.Texture.alloc(gpa, .{ .format = .r8g8b8a8_unorm, .width = 2, .height = 2, .levels = 2, .cube = true }, .item_major);
+        defer cube.deinit();
+        for (0..6) |face| for (0..2) |level| @memset(try cube.surfaceMut(face, @intCast(level)), @intCast(face * 40));
+
+        inline for (.{ Kind.dds, Kind.ktx2 }) |kind| {
+            const file = try writeTexture(gpa, cube, kind, .{});
+            defer gpa.free(file);
+            var back = try readTexture(gpa, file, .{});
+            defer back.deinit();
+            try std.testing.expectEqualDeep(cube.shape, back.shape);
+        }
+        const png_file = try writeTexture(gpa, cube, .png, .{ .item = 3, .level = 1 });
+        defer gpa.free(png_file);
+        const face = try read(gpa, pixel_formats.RGBA8U, png_file, .{});
+        defer face.deinit();
+        try std.testing.expectEqual(1, face.dimensions.width);
+        try std.testing.expectEqual(120, face.data[0].r);
+        try std.testing.expectError(error.OutOfRange, writeTexture(gpa, cube, .png, .{ .level = 2 }));
+    }
+};
+
+test {
+    _ = tests;
 }

@@ -174,61 +174,67 @@ fn copy(allocator: Allocator, texture: Texture, order: tex.Order) Error!Texture 
     return t;
 }
 
-const testing = std.testing;
+const tests = struct {
+    const testing = std.testing;
 
-test "converting keeps colour's meaning, or values as stored when asked" {
-    const gpa = testing.allocator;
-    var srgb = try Texture.alloc(gpa, .{ .format = .r8g8b8a8_srgb, .width = 4, .height = 4 }, .level_major);
-    defer srgb.deinit();
-    @memset(@constCast(srgb.data), 128);
+    test "converting keeps colour's meaning, or values as stored when asked" {
+        const gpa = testing.allocator;
+        var srgb = try Texture.alloc(gpa, .{ .format = .r8g8b8a8_srgb, .width = 4, .height = 4 }, .level_major);
+        defer srgb.deinit();
+        @memset(@constCast(srgb.data), 128);
 
-    var linear = try convert(gpa, srgb, .{ .format = .r32g32b32a32_sfloat });
-    defer linear.deinit();
-    const texel = std.mem.bytesAsValue(RGBA32F, (try linear.surface(0, 0))[0..16]);
-    try testing.expectApproxEqAbs(0.216, texel.r, 0.001);
-    try testing.expectApproxEqAbs(128.0 / 255.0, texel.a, 0.001);
+        var linear = try convert(gpa, srgb, .{ .format = .r32g32b32a32_sfloat });
+        defer linear.deinit();
+        const texel = std.mem.bytesAsValue(RGBA32F, (try linear.surface(0, 0))[0..16]);
+        try testing.expectApproxEqAbs(0.216, texel.r, 0.001);
+        try testing.expectApproxEqAbs(128.0 / 255.0, texel.a, 0.001);
 
-    var stored = try convert(gpa, srgb, .{ .format = .r32g32b32a32_sfloat, .convert_colour = false });
-    defer stored.deinit();
-    try testing.expectApproxEqAbs(128.0 / 255.0, std.mem.bytesAsValue(RGBA32F, (try stored.surface(0, 0))[0..16]).r, 0.001);
-}
+        var stored = try convert(gpa, srgb, .{ .format = .r32g32b32a32_sfloat, .convert_colour = false });
+        defer stored.deinit();
+        try testing.expectApproxEqAbs(128.0 / 255.0, std.mem.bytesAsValue(RGBA32F, (try stored.surface(0, 0))[0..16]).r, 0.001);
+    }
 
-test "mip options alone make a chain, and the same format copies the first level" {
-    const gpa = testing.allocator;
-    var t = try Texture.alloc(gpa, .{ .format = .bc1_rgba_unorm, .width = 8, .height = 8 }, .level_major);
-    defer t.deinit();
-    for (@constCast(t.data), 0..) |*b, i| b.* = @truncate(i * 7);
+    test "mip options alone make a chain, and the same format copies the first level" {
+        const gpa = testing.allocator;
+        var t = try Texture.alloc(gpa, .{ .format = .bc1_rgba_unorm, .width = 8, .height = 8 }, .level_major);
+        defer t.deinit();
+        for (@constCast(t.data), 0..) |*b, i| b.* = @truncate(i * 7);
 
-    var mipped = try convert(gpa, t, .{ .mip = .{ .alpha_cutoff = 0.5 } });
-    defer mipped.deinit();
-    try testing.expectEqual(4, mipped.shape.levels);
-    try testing.expectEqualSlices(u8, t.data, try mipped.surface(0, 0));
+        var mipped = try convert(gpa, t, .{ .mip = .{ .alpha_cutoff = 0.5 } });
+        defer mipped.deinit();
+        try testing.expectEqual(4, mipped.shape.levels);
+        try testing.expectEqualSlices(u8, t.data, try mipped.surface(0, 0));
 
-    var same = try convert(gpa, t, .{});
-    defer same.deinit();
-    try testing.expectEqualSlices(u8, t.data, same.data);
-}
+        var same = try convert(gpa, t, .{});
+        defer same.deinit();
+        try testing.expectEqualSlices(u8, t.data, same.data);
+    }
 
-test "resizing remakes the chain there was, and keeps the format" {
-    const gpa = testing.allocator;
-    var t = try Texture.alloc(gpa, .{ .format = .bc1_rgba_srgb, .width = 16, .height = 8, .levels = 2, .layers = 2 }, .level_major);
-    defer t.deinit();
-    @memset(@constCast(t.data), 0);
-    var out = try convert(gpa, t, .{ .size = .{ 20, 32 } });
-    defer out.deinit();
-    try testing.expectEqual([5]u32{ 20, 32, 6, 2, @backingInt(t.shape.format) }, [5]u32{ out.shape.width, out.shape.height, out.shape.levels, out.shape.layers, @backingInt(out.shape.format) });
+    test "resizing remakes the chain there was, and keeps the format" {
+        const gpa = testing.allocator;
+        var t = try Texture.alloc(gpa, .{ .format = .bc1_rgba_srgb, .width = 16, .height = 8, .levels = 2, .layers = 2 }, .level_major);
+        defer t.deinit();
+        @memset(@constCast(t.data), 0);
+        var out = try convert(gpa, t, .{ .size = .{ 20, 32 } });
+        defer out.deinit();
+        try testing.expectEqual([5]u32{ 20, 32, 6, 2, @backingInt(t.shape.format) }, [5]u32{ out.shape.width, out.shape.height, out.shape.levels, out.shape.layers, @backingInt(out.shape.format) });
 
-    var one = try convert(gpa, t, .{ .size = .{ 4, 4 }, .levels = 1 });
-    defer one.deinit();
-    try testing.expectEqual(1, one.shape.levels);
-}
+        var one = try convert(gpa, t, .{ .size = .{ 4, 4 }, .levels = 1 });
+        defer one.deinit();
+        try testing.expectEqual(1, one.shape.levels);
+    }
 
-test "edits dilate then swizzle" {
-    const gpa = testing.allocator;
-    const image = try RawImageData(RGBA32F).init(gpa, .{ .width = 2, .height = 1 });
-    defer image.deinit();
-    image.data[0] = .{ .r = 1, .g = 0.5, .a = 1 };
-    image.data[1] = .{ .a = 0 };
-    try (Edits{ .dilate = .{}, .swizzle = .{ .g, .r, .zero, .one } }).apply(gpa, image);
-    try testing.expectEqual(RGBA32F{ .r = 0.5, .g = 1, .b = 0, .a = 1 }, image.data[1]);
+    test "edits dilate then swizzle" {
+        const gpa = testing.allocator;
+        const image = try RawImageData(RGBA32F).init(gpa, .{ .width = 2, .height = 1 });
+        defer image.deinit();
+        image.data[0] = .{ .r = 1, .g = 0.5, .a = 1 };
+        image.data[1] = .{ .a = 0 };
+        try (Edits{ .dilate = .{}, .swizzle = .{ .g, .r, .zero, .one } }).apply(gpa, image);
+        try testing.expectEqual(RGBA32F{ .r = 0.5, .g = 1, .b = 0, .a = 1 }, image.data[1]);
+    }
+};
+
+test {
+    _ = tests;
 }

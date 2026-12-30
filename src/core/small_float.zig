@@ -82,56 +82,62 @@ pub fn fromRgb9e5(mantissas: [3]u32, exponent: u32) [3]f32 {
     return rgb;
 }
 
-test "small floats round trip exactly" {
-    inline for (.{ 6, 5 }) |mantissa_bits| {
-        const count = 1 << (5 + mantissa_bits);
-        for (0..count) |v| {
-            const value: u32 = @intCast(v);
-            const f = toF32(value, mantissa_bits);
-            // NaNs come back as a NaN, just not necessarily the same one
-            if (std.math.isNan(f)) {
-                try std.testing.expect(std.math.isNan(toF32(fromF32(f, mantissa_bits), mantissa_bits)));
-                continue;
+const tests = struct {
+    test "small floats round trip exactly" {
+        inline for (.{ 6, 5 }) |mantissa_bits| {
+            const count = 1 << (5 + mantissa_bits);
+            for (0..count) |v| {
+                const value: u32 = @intCast(v);
+                const f = toF32(value, mantissa_bits);
+                // NaNs come back as a NaN, just not necessarily the same one
+                if (std.math.isNan(f)) {
+                    try std.testing.expect(std.math.isNan(toF32(fromF32(f, mantissa_bits), mantissa_bits)));
+                    continue;
+                }
+                try std.testing.expectEqual(value, fromF32(f, mantissa_bits));
             }
-            try std.testing.expectEqual(value, fromF32(f, mantissa_bits));
         }
     }
-}
 
-test "small floats match half floats" {
-    // An 11 bit float is a half float's top bits without the sign
-    for (0..1 << 11) |v| {
-        const value: u32 = @intCast(v);
-        const half: f16 = @bitCast(@as(u16, @intCast(value << 4)));
-        const f = toF32(value, 6);
-        if (std.math.isNan(f)) continue;
-        try std.testing.expectEqual(@as(f32, half), f);
+    test "small floats match half floats" {
+        // An 11 bit float is a half float's top bits without the sign
+        for (0..1 << 11) |v| {
+            const value: u32 = @intCast(v);
+            const half: f16 = @bitCast(@as(u16, @intCast(value << 4)));
+            const f = toF32(value, 6);
+            if (std.math.isNan(f)) continue;
+            try std.testing.expectEqual(@as(f32, half), f);
+        }
     }
-}
 
-test "small floats round and clamp" {
-    try std.testing.expectEqual(@as(u32, 0), fromF32(-1.0, 6));
-    try std.testing.expectEqual(@as(u32, 0), fromF32(-0.0, 6));
-    // 1.0 is exponent 15, mantissa 0
-    try std.testing.expectEqual(@as(u32, 15 << 6), fromF32(1.0, 6));
-    // Halfway between 1.0 and the next value rounds to even, just past it rounds up
-    try std.testing.expectEqual(@as(u32, 15 << 6), fromF32(1.0 + 0.5 / 64.0, 6));
-    try std.testing.expectEqual(@as(u32, (15 << 6) | 1), fromF32(1.0 + 0.51 / 64.0, 6));
-    // Too big for the format clamps to the largest finite value, infinity stays infinity
-    try std.testing.expectEqual(@as(u32, (30 << 6) | 63), fromF32(1e9, 6));
-    try std.testing.expectEqual(@as(u32, 31 << 6), fromF32(std.math.inf(f32), 6));
-}
-
-test "rgb9e5" {
-    // Exactly representable values come back the same
-    for ([_][3]f32{ .{ 0, 0, 0 }, .{ 1, 0.5, 0.25 }, .{ 65408, 0, 128 }, .{ 3.5, 100, 0.25 } }) |rgb| {
-        const e = toRgb9e5(rgb);
-        try std.testing.expectEqual(rgb, fromRgb9e5(e.mantissas, e.exponent));
+    test "small floats round and clamp" {
+        try std.testing.expectEqual(@as(u32, 0), fromF32(-1.0, 6));
+        try std.testing.expectEqual(@as(u32, 0), fromF32(-0.0, 6));
+        // 1.0 is exponent 15, mantissa 0
+        try std.testing.expectEqual(@as(u32, 15 << 6), fromF32(1.0, 6));
+        // Halfway between 1.0 and the next value rounds to even, just past it rounds up
+        try std.testing.expectEqual(@as(u32, 15 << 6), fromF32(1.0 + 0.5 / 64.0, 6));
+        try std.testing.expectEqual(@as(u32, (15 << 6) | 1), fromF32(1.0 + 0.51 / 64.0, 6));
+        // Too big for the format clamps to the largest finite value, infinity stays infinity
+        try std.testing.expectEqual(@as(u32, (30 << 6) | 63), fromF32(1e9, 6));
+        try std.testing.expectEqual(@as(u32, 31 << 6), fromF32(std.math.inf(f32), 6));
     }
-    // Out of range clamps, negatives and NaN become 0
-    const e = toRgb9e5(.{ 1e9, -3, std.math.nan(f32) });
-    try std.testing.expectEqual([3]f32{ rgb9e5_max, 0, 0 }, fromRgb9e5(e.mantissas, e.exponent));
-    // Rounding up to 512 moves to the next exponent instead of overflowing the mantissa
-    const r = toRgb9e5(.{ 511.9, 0, 0 });
-    try std.testing.expectEqual([3]f32{ 512, 0, 0 }, fromRgb9e5(r.mantissas, r.exponent));
+
+    test "rgb9e5" {
+        // Exactly representable values come back the same
+        for ([_][3]f32{ .{ 0, 0, 0 }, .{ 1, 0.5, 0.25 }, .{ 65408, 0, 128 }, .{ 3.5, 100, 0.25 } }) |rgb| {
+            const e = toRgb9e5(rgb);
+            try std.testing.expectEqual(rgb, fromRgb9e5(e.mantissas, e.exponent));
+        }
+        // Out of range clamps, negatives and NaN become 0
+        const e = toRgb9e5(.{ 1e9, -3, std.math.nan(f32) });
+        try std.testing.expectEqual([3]f32{ rgb9e5_max, 0, 0 }, fromRgb9e5(e.mantissas, e.exponent));
+        // Rounding up to 512 moves to the next exponent instead of overflowing the mantissa
+        const r = toRgb9e5(.{ 511.9, 0, 0 });
+        try std.testing.expectEqual([3]f32{ 512, 0, 0 }, fromRgb9e5(r.mantissas, r.exponent));
+    }
+};
+
+test {
+    _ = tests;
 }

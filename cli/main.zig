@@ -86,8 +86,14 @@ fn isHelp(arg: []const u8) bool {
     return std.mem.eql(u8, arg, "help") or std.mem.eql(u8, arg, "-h") or std.mem.eql(u8, arg, "--help");
 }
 
+const tests = struct {
+    test {
+        inline for (commands) |c| std.testing.refAllDecls(c[1]);
+        std.testing.refAllDecls(common);
+        std.testing.refAllDecls(@import("output.zig"));
+    }
+};
+
 test {
-    inline for (commands) |c| std.testing.refAllDecls(c[1]);
-    std.testing.refAllDecls(common);
-    std.testing.refAllDecls(@import("output.zig"));
+    _ = tests;
 }

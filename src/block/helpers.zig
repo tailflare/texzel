@@ -253,24 +253,30 @@ pub fn calculateBlocksInTexture(comptime BlockType: type, dimensions: Dimensions
     };
 }
 
-test calculateBlocksInTexture {
-    const Block = struct {
-        const texel_width = 4;
-        const texel_height = 4;
-    };
+const tests = struct {
+    test calculateBlocksInTexture {
+        const Block = struct {
+            const texel_width = 4;
+            const texel_height = 4;
+        };
 
-    try std.testing.expectEqual(Dimensions{ .width = 128, .height = 128 }, calculateBlocksInTexture(Block, .{ .width = 512, .height = 512 }));
-    try std.testing.expectEqual(Dimensions{ .width = 125, .height = 126 }, calculateBlocksInTexture(Block, .{ .width = 500, .height = 501 }));
-    try std.testing.expectEqual(Dimensions{ .width = 1, .height = 1 }, calculateBlocksInTexture(Block, .{ .width = 1, .height = 3 }));
-}
+        try std.testing.expectEqual(Dimensions{ .width = 128, .height = 128 }, calculateBlocksInTexture(Block, .{ .width = 512, .height = 512 }));
+        try std.testing.expectEqual(Dimensions{ .width = 125, .height = 126 }, calculateBlocksInTexture(Block, .{ .width = 500, .height = 501 }));
+        try std.testing.expectEqual(Dimensions{ .width = 1, .height = 1 }, calculateBlocksInTexture(Block, .{ .width = 1, .height = 3 }));
+    }
 
-test "decodeImage rejects short input" {
-    const BC1Block = @import("bc1.zig").BC1Block;
-    const RGBA8U = @import("../pixel_formats.zig").RGBA8U;
+    test "decodeImage rejects short input" {
+        const BC1Block = @import("bc1.zig").BC1Block;
+        const RGBA8U = @import("../pixel_formats.zig").RGBA8U;
 
-    const too_short: [@sizeOf(BC1Block)]u8 = @splat(0);
-    try std.testing.expectError(
-        error.SourceTooSmall,
-        decodeImage(std.testing.allocator, BC1Block, RGBA8U, .{ .width = 8, .height = 4 }, &too_short, .{}, null),
-    );
+        const too_short: [@sizeOf(BC1Block)]u8 = @splat(0);
+        try std.testing.expectError(
+            error.SourceTooSmall,
+            decodeImage(std.testing.allocator, BC1Block, RGBA8U, .{ .width = 8, .height = 4 }, &too_short, .{}, null),
+        );
+    }
+};
+
+test {
+    _ = tests;
 }

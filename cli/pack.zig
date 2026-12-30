@@ -122,13 +122,19 @@ fn texel(p: RGBA32F, c: texzel.Channel) f32 {
     };
 }
 
-test "sources are numbers, files, or files with a channel" {
-    const ctx: Ctx = undefined;
-    try std.testing.expectEqual(0.5, (try Source.parse(ctx, "-r", "0.5")).value);
-    const plain = (try Source.parse(ctx, "-r", "C:/maps/ao.png")).file;
-    try std.testing.expectEqualStrings("C:/maps/ao.png", plain.path);
-    try std.testing.expectEqual(.r, plain.channel);
-    const alpha = (try Source.parse(ctx, "-a", "diffuse.png:a")).file;
-    try std.testing.expectEqualStrings("diffuse.png", alpha.path);
-    try std.testing.expectEqual(.a, alpha.channel);
+const tests = struct {
+    test "sources are numbers, files, or files with a channel" {
+        const ctx: Ctx = undefined;
+        try std.testing.expectEqual(0.5, (try Source.parse(ctx, "-r", "0.5")).value);
+        const plain = (try Source.parse(ctx, "-r", "C:/maps/ao.png")).file;
+        try std.testing.expectEqualStrings("C:/maps/ao.png", plain.path);
+        try std.testing.expectEqual(.r, plain.channel);
+        const alpha = (try Source.parse(ctx, "-a", "diffuse.png:a")).file;
+        try std.testing.expectEqualStrings("diffuse.png", alpha.path);
+        try std.testing.expectEqual(.a, alpha.channel);
+    }
+};
+
+test {
+    _ = tests;
 }

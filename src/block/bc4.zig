@@ -4,7 +4,6 @@ const helpers = @import("helpers.zig");
 
 const R8U = @import("../pixel_formats.zig").R8U;
 const R8S = @import("../pixel_formats.zig").R8S;
-const testing = @import("../testing.zig");
 
 pub const BC4Block = extern struct {
     pub const TexelFormat = R8U;
@@ -182,33 +181,41 @@ pub const BC4SBlock = extern struct {
     }
 };
 
-test "bc4 decode" {
-    try testing.expectDecodeHash(.bc4, R8U, "ziggy.bc4", .{ .width = 512, .height = 512 }, .{}, 0x1886221C);
-}
+const tests = struct {
+    const testing = @import("../testing.zig");
 
-test "bc4 encode" {
-    try testing.expectEncodeHash(.bc4, R8U, "ziggy.r", .{ .width = 512, .height = 512 }, .{}, 0xE732B20B);
-}
-
-test "bc4 signed palette" {
-    // 6 interpolated values, rounded, negatives included
-    try std.testing.expectEqualSlices(i8, &.{ 100, -100, 71, 43, 14, -14, -43, -71 }, &BC4SBlock.palette(100, -100));
-    // 4 interpolated values and the ends, with -128 counting as -127
-    try std.testing.expectEqualSlices(i8, &.{ -127, 0, -102, -76, -51, -25, -127, 127 }, &BC4SBlock.palette(-128, 0));
-}
-
-test "bc4 signed round trip" {
-    var texels: [16]R8S = undefined;
-    for (&texels, 0..) |*t, i| t.* = .{ .r = @intCast(@as(i32, @intCast(i)) * 16 - 128) };
-    const decoded = BC4SBlock.encodeBlock(texels, .{}).decodeBlock(.{});
-    var worst: u32 = 0;
-    for (texels, decoded) |want, got| worst = @max(worst, @abs(@as(i16, @max(want.r, -127)) - got.r));
-    // Within half of the 7 steps between -128 and 112
-    try std.testing.expect(worst <= 17);
-
-    // Flat blocks and the extremes come back exactly
-    for ([_]i8{ -128, -127, -1, 0, 1, 127 }) |v| {
-        const flat = BC4SBlock.encodeBlock(@splat(.{ .r = v }), .{}).decodeBlock(.{});
-        for (flat) |got| try std.testing.expectEqual(@max(v, -127), got.r);
+    test "bc4 decode" {
+        try testing.expectDecodeHash(.bc4, R8U, "ziggy.bc4", .{ .width = 512, .height = 512 }, .{}, 0x1886221C);
     }
+
+    test "bc4 encode" {
+        try testing.expectEncodeHash(.bc4, R8U, "ziggy.r", .{ .width = 512, .height = 512 }, .{}, 0xE732B20B);
+    }
+
+    test "bc4 signed palette" {
+        // 6 interpolated values, rounded, negatives included
+        try std.testing.expectEqualSlices(i8, &.{ 100, -100, 71, 43, 14, -14, -43, -71 }, &BC4SBlock.palette(100, -100));
+        // 4 interpolated values and the ends, with -128 counting as -127
+        try std.testing.expectEqualSlices(i8, &.{ -127, 0, -102, -76, -51, -25, -127, 127 }, &BC4SBlock.palette(-128, 0));
+    }
+
+    test "bc4 signed round trip" {
+        var texels: [16]R8S = undefined;
+        for (&texels, 0..) |*t, i| t.* = .{ .r = @intCast(@as(i32, @intCast(i)) * 16 - 128) };
+        const decoded = BC4SBlock.encodeBlock(texels, .{}).decodeBlock(.{});
+        var worst: u32 = 0;
+        for (texels, decoded) |want, got| worst = @max(worst, @abs(@as(i16, @max(want.r, -127)) - got.r));
+        // Within half of the 7 steps between -128 and 112
+        try std.testing.expect(worst <= 17);
+
+        // Flat blocks and the extremes come back exactly
+        for ([_]i8{ -128, -127, -1, 0, 1, 127 }) |v| {
+            const flat = BC4SBlock.encodeBlock(@splat(.{ .r = v }), .{}).decodeBlock(.{});
+            for (flat) |got| try std.testing.expectEqual(@max(v, -127), got.r);
+        }
+    }
+};
+
+test {
+    _ = tests;
 }

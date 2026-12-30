@@ -647,26 +647,32 @@ pub fn decode(gpa: std.mem.Allocator, bytes: []const u8, options: ReadOptions) E
     return image;
 }
 
-test "damaged files are refused, or read as something" {
-    const gpa = std.testing.allocator;
-    const resources = @import("../testing.zig");
-    for ([_][]const u8{ "files/ziggy_420.jpg", "files/ziggy_progressive.jpg", "files/ziggy_restart.jpg" }) |name| {
-        const bytes = try resources.readResource(name);
-        defer gpa.free(bytes);
-        try std.testing.expectError(error.TooBig, decode(gpa, bytes, .{ .max_side = 36 }));
-        for (0..bytes.len) |n| if (decode(gpa, bytes[0..n], .{})) |image| image.deinit() else |err| try std.testing.expect(err == error.InvalidImage);
-        // Cut inside its first scan
-        try std.testing.expectError(error.InvalidImage, decode(gpa, bytes[0 .. bytes.len / 2], .{}));
+const tests = struct {
+    test "damaged files are refused, or read as something" {
+        const gpa = std.testing.allocator;
+        const resources = @import("../testing.zig");
+        for ([_][]const u8{ "files/ziggy_420.jpg", "files/ziggy_progressive.jpg", "files/ziggy_restart.jpg" }) |name| {
+            const bytes = try resources.readResource(name);
+            defer gpa.free(bytes);
+            try std.testing.expectError(error.TooBig, decode(gpa, bytes, .{ .max_side = 36 }));
+            for (0..bytes.len) |n| if (decode(gpa, bytes[0..n], .{})) |image| image.deinit() else |err| try std.testing.expect(err == error.InvalidImage);
+            // Cut inside its first scan
+            try std.testing.expectError(error.InvalidImage, decode(gpa, bytes[0 .. bytes.len / 2], .{}));
 
-        var random: std.Random.DefaultPrng = .init(1);
-        const r = random.random();
-        const broken = try gpa.alloc(u8, bytes.len);
-        defer gpa.free(broken);
-        for (0..2000) |_| {
-            @memcpy(broken, bytes);
-            for (0..r.intRangeAtMost(usize, 1, 4)) |_| broken[r.uintLessThan(usize, broken.len)] = r.int(u8);
-            // Small sides, or a damaged size costs a lot of time
-            if (decode(gpa, broken, .{ .max_side = 512 })) |image| image.deinit() else |err| try std.testing.expect(err != error.OutOfMemory);
+            var random: std.Random.DefaultPrng = .init(1);
+            const r = random.random();
+            const broken = try gpa.alloc(u8, bytes.len);
+            defer gpa.free(broken);
+            for (0..2000) |_| {
+                @memcpy(broken, bytes);
+                for (0..r.intRangeAtMost(usize, 1, 4)) |_| broken[r.uintLessThan(usize, broken.len)] = r.int(u8);
+                // Small sides, or a damaged size costs a lot of time
+                if (decode(gpa, broken, .{ .max_side = 512 })) |image| image.deinit() else |err| try std.testing.expect(err != error.OutOfMemory);
+            }
         }
     }
+};
+
+test {
+    _ = tests;
 }

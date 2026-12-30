@@ -8,7 +8,6 @@ const RGBA8U = @import("../pixel_formats.zig").RGBA8U;
 const BC7Enc = @import("BC7Enc.zig");
 
 const BitReader = @import("../utils/BitReader.zig");
-const testing = @import("../testing.zig");
 
 pub const BC7Block = extern struct {
     pub const TexelFormat = RGBA8U;
@@ -383,40 +382,48 @@ const partition_sets = [2][64][4][4]u8{
     },
 };
 
-test "bc7 decode" {
-    try testing.expectDecodeHash(.bc7, RGBA8U, "ziggy.bc7", .{ .width = 512, .height = 512 }, .{}, 0x5584F64F);
-    try testing.expectDecodeHash(.bc7, RGBA8U, "alpha_gradient.bc7", .{ .width = 960, .height = 480 }, .{}, 0x17F889DD);
-}
+const tests = struct {
+    const testing = @import("../testing.zig");
 
-test "bc7 encode" {
-    try testing.expectEncodeHash(.bc7, RGBA8U, "ziggy.rgba", .{ .width = 512, .height = 512 }, .default, 0xF03A67C5);
-    try testing.expectEncodeHash(.bc7, RGBA8U, "alpha_gradient.rgba", .{ .width = 960, .height = 480 }, .alpha_slow, 0xB33105EA);
-    try testing.expectEncodeHash(.bc7, RGBA8U, "night.rgba", .{ .width = 1024, .height = 512 }, .opaque_slow, 0xFBB4BBF4);
-}
+    test "bc7 decode" {
+        try testing.expectDecodeHash(.bc7, RGBA8U, "ziggy.bc7", .{ .width = 512, .height = 512 }, .{}, 0x5584F64F);
+        try testing.expectDecodeHash(.bc7, RGBA8U, "alpha_gradient.bc7", .{ .width = 960, .height = 480 }, .{}, 0x17F889DD);
+    }
 
-test "bc7 encodes the same on threads" {
-    const gpa = std.testing.allocator;
-    const texzel = @import("../texzel.zig");
-    const data = try testing.readResource("ziggy.rgba");
-    defer gpa.free(data);
-    const image = try texzel.rawImageFromBuffer(gpa, RGBA8U, .{ .width = 512, .height = 512 }, data);
-    defer image.deinit();
-    const one = try texzel.encode(gpa, .bc7, RGBA8U, image, .alpha_fast);
-    defer gpa.free(one);
-    const many = try texzel.encodeParallel(gpa, std.testing.io, .bc7, RGBA8U, image, .alpha_fast);
-    defer gpa.free(many);
-    try std.testing.expectEqualSlices(u8, one, many);
-}
+    test "bc7 encode" {
+        try testing.expectEncodeHash(.bc7, RGBA8U, "ziggy.rgba", .{ .width = 512, .height = 512 }, .default, 0xF03A67C5);
+        try testing.expectEncodeHash(.bc7, RGBA8U, "alpha_gradient.rgba", .{ .width = 960, .height = 480 }, .alpha_slow, 0xB33105EA);
+        try testing.expectEncodeHash(.bc7, RGBA8U, "night.rgba", .{ .width = 1024, .height = 512 }, .opaque_slow, 0xFBB4BBF4);
+    }
 
-test "bc7 decodes the same on threads" {
-    const gpa = std.testing.allocator;
-    const texzel = @import("../texzel.zig");
-    const data = try testing.readResource("ziggy.bc7");
-    defer gpa.free(data);
-    const dims: @import("../core/Dimensions.zig") = .{ .width = 512, .height = 512 };
-    const one = try texzel.decode(gpa, .bc7, RGBA8U, dims, data, .{});
-    defer one.deinit();
-    const many = try texzel.decodeParallel(gpa, std.testing.io, .bc7, RGBA8U, dims, data, .{});
-    defer many.deinit();
-    try std.testing.expectEqualSlices(RGBA8U, one.data, many.data);
+    test "bc7 encodes the same on threads" {
+        const gpa = std.testing.allocator;
+        const texzel = @import("../texzel.zig");
+        const data = try testing.readResource("ziggy.rgba");
+        defer gpa.free(data);
+        const image = try texzel.rawImageFromBuffer(gpa, RGBA8U, .{ .width = 512, .height = 512 }, data);
+        defer image.deinit();
+        const one = try texzel.encode(gpa, .bc7, RGBA8U, image, .alpha_fast);
+        defer gpa.free(one);
+        const many = try texzel.encodeParallel(gpa, std.testing.io, .bc7, RGBA8U, image, .alpha_fast);
+        defer gpa.free(many);
+        try std.testing.expectEqualSlices(u8, one, many);
+    }
+
+    test "bc7 decodes the same on threads" {
+        const gpa = std.testing.allocator;
+        const texzel = @import("../texzel.zig");
+        const data = try testing.readResource("ziggy.bc7");
+        defer gpa.free(data);
+        const dims: @import("../core/Dimensions.zig") = .{ .width = 512, .height = 512 };
+        const one = try texzel.decode(gpa, .bc7, RGBA8U, dims, data, .{});
+        defer one.deinit();
+        const many = try texzel.decodeParallel(gpa, std.testing.io, .bc7, RGBA8U, dims, data, .{});
+        defer many.deinit();
+        try std.testing.expectEqualSlices(RGBA8U, one.data, many.data);
+    }
+};
+
+test {
+    _ = tests;
 }

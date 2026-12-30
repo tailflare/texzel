@@ -273,108 +273,114 @@ fn write(w: *std.Io.Writer, alpha: bool, bpp: u16, info_size: u32, pixels_at: u3
     }
 }
 
-const testing = std.testing;
+const tests = struct {
+    const testing = std.testing;
 
-test "both kinds read back" {
-    var pixels: [5 * 3]RGBA8U = undefined;
-    for (&pixels, 0..) |*p, i| p.* = .{ .r = @intCast(i * 17), .g = @intCast(255 - i * 3), .b = @intCast(i), .a = 255 };
-    for ([_]bool{ false, true }) |alpha| {
-        if (alpha) pixels[4].a = 7;
-        const image = try RawImageData(RGBA8U).initFromBuffer(testing.allocator, .{ .width = 5, .height = 3 }, std.mem.sliceAsBytes(&pixels));
+    test "both kinds read back" {
+        var pixels: [5 * 3]RGBA8U = undefined;
+        for (&pixels, 0..) |*p, i| p.* = .{ .r = @intCast(i * 17), .g = @intCast(255 - i * 3), .b = @intCast(i), .a = 255 };
+        for ([_]bool{ false, true }) |alpha| {
+            if (alpha) pixels[4].a = 7;
+            const image = try RawImageData(RGBA8U).initFromBuffer(testing.allocator, .{ .width = 5, .height = 3 }, std.mem.sliceAsBytes(&pixels));
+            defer image.deinit();
+            const file = try encode(testing.allocator, image);
+            defer testing.allocator.free(file);
+            try testing.expectEqual(@as(u16, if (alpha) 32 else 24), std.mem.readInt(u16, file[28..30], .little));
+            const back = try decode(testing.allocator, file, .{});
+            defer back.deinit();
+            try testing.expectEqualSlices(RGBA8U, &pixels, back.data);
+        }
+    }
+
+    /// A 40 byte header BMP around `rest`, which is the palette or masks then the pixels.
+    fn testFile(width: i32, height: i32, bpp: u16, compression: Compression, colors: u32, rest: []const u8) ![]u8 {
+        var out: std.Io.Writer.Allocating = .init(testing.allocator);
+        errdefer out.deinit();
+        const w = &out.writer;
+        try w.writeAll("BM");
+        try w.writeInt(u32, @intCast(54 + rest.len), .little);
+        try w.writeInt(u32, 0, .little);
+        const palette_bytes: u32 = if (bpp <= 8) 4 * (if (colors == 0) @as(u32, 1) << @intCast(bpp) else colors) else if (compression == .bitfields) 12 else 0;
+        try w.writeInt(u32, 54 + palette_bytes, .little);
+        try w.writeInt(u32, 40, .little);
+        try w.writeInt(i32, width, .little);
+        try w.writeInt(i32, height, .little);
+        try w.writeInt(u16, 1, .little);
+        try w.writeInt(u16, bpp, .little);
+        try w.writeInt(u32, @backingInt(compression), .little);
+        try w.splatByteAll(0, 12);
+        try w.writeInt(u32, colors, .little);
+        try w.writeInt(u32, 0, .little);
+        try w.writeAll(rest);
+        return out.toOwnedSlice();
+    }
+
+    test "palettes, top down rows and 16 bit masks" {
+        // 1 bit, 3 by 2, bottom row first: the top row's 1 0 1, the bottom's 0 1 1
+        const one = try testFile(3, 2, 1, .rgb, 2, &(.{ 10, 20, 30, 0, 40, 50, 60, 0 } ++ .{ 0b0110_0000, 0, 0, 0, 0b1010_0000, 0, 0, 0 }));
+        defer testing.allocator.free(one);
+        const a = try decode(testing.allocator, one, .{});
+        defer a.deinit();
+        const c0: RGBA8U = .{ .r = 30, .g = 20, .b = 10 };
+        const c1: RGBA8U = .{ .r = 60, .g = 50, .b = 40 };
+        try testing.expectEqualSlices(RGBA8U, &.{ c1, c0, c1, c0, c1, c1 }, a.data);
+
+        // 4 bit top down, 3 by 1
+        const four = try testFile(3, -1, 4, .rgb, 3, &(.{ 0, 0, 0, 0, 1, 2, 3, 0, 4, 5, 6, 0 } ++ .{ 0x21, 0x00, 0, 0 }));
+        defer testing.allocator.free(four);
+        const b = try decode(testing.allocator, four, .{});
+        defer b.deinit();
+        try testing.expectEqualSlices(RGBA8U, &.{ .{ .r = 6, .g = 5, .b = 4 }, .{ .r = 3, .g = 2, .b = 1 }, .{} }, b.data);
+
+        // 16 bit 5:6:5 through masks, white then pure green
+        const masks = std.mem.toBytes([3]u32{ 0xf800, 0x07e0, 0x001f });
+        const sixteen = try testFile(2, 1, 16, .bitfields, 0, &(masks ++ .{ 0xff, 0xff, 0xe0, 0x07 }));
+        defer testing.allocator.free(sixteen);
+        const c = try decode(testing.allocator, sixteen, .{});
+        defer c.deinit();
+        try testing.expectEqualSlices(RGBA8U, &.{ .{ .r = 255, .g = 255, .b = 255 }, .{ .g = 255 } }, c.data);
+    }
+
+    test "32 bit with alpha all 0 is opaque" {
+        const file = try testFile(2, 1, 32, .rgb, 0, &.{ 1, 2, 3, 0, 4, 5, 6, 0 });
+        defer testing.allocator.free(file);
+        const image = try decode(testing.allocator, file, .{});
+        defer image.deinit();
+        try testing.expectEqualSlices(RGBA8U, &.{ .{ .r = 3, .g = 2, .b = 1 }, .{ .r = 6, .g = 5, .b = 4 } }, image.data);
+    }
+
+    test "RLE8 and RLE4" {
+        const palette = [_]u8{ 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 20, 0, 0, 0, 30, 0 };
+        // 4 by 2: bottom row a run of 3 index 1 then end of line, top row 3 as they are (padded) then end
+        const rle8 = try testFile(4, 2, 8, .rle8, 4, &(palette ++ .{ 3, 1, 0, 0, 0, 3, 2, 3, 0, 0, 0, 1 }));
+        defer testing.allocator.free(rle8);
+        const a = try decode(testing.allocator, rle8, .{});
+        defer a.deinit();
+        const c: [4]RGBA8U = .{ .{}, .{ .r = 10 }, .{ .r = 20 }, .{ .r = 30 } };
+        try testing.expectEqualSlices(RGBA8U, &.{ c[2], c[3], c[0], c[0], c[1], c[1], c[1], c[0] }, a.data);
+
+        // RLE4: bottom row 4 alternating 1 and 2, end of line, a jump right 1, then 3 as they are
+        const rle4 = try testFile(4, 2, 4, .rle4, 4, &(palette ++ .{ 4, 0x12, 0, 0, 0, 2, 1, 0, 0, 3, 0x32, 0x10, 0, 1 }));
+        defer testing.allocator.free(rle4);
+        const b = try decode(testing.allocator, rle4, .{});
+        defer b.deinit();
+        try testing.expectEqualSlices(RGBA8U, &.{ c[0], c[3], c[2], c[1], c[1], c[2], c[1], c[2] }, b.data);
+    }
+
+    test "bad files are refused" {
+        var pixels = [_]RGBA8U{.{ .r = 1, .a = 2 }};
+        const image = try RawImageData(RGBA8U).initFromBuffer(testing.allocator, .{ .width = 1, .height = 1 }, std.mem.sliceAsBytes(&pixels));
         defer image.deinit();
         const file = try encode(testing.allocator, image);
         defer testing.allocator.free(file);
-        try testing.expectEqual(@as(u16, if (alpha) 32 else 24), std.mem.readInt(u16, file[28..30], .little));
-        const back = try decode(testing.allocator, file, .{});
-        defer back.deinit();
-        try testing.expectEqualSlices(RGBA8U, &pixels, back.data);
+        for (0..file.len) |len| try testing.expectError(error.InvalidImage, decode(testing.allocator, file[0..len], .{}));
+        try testing.expectError(error.TooBig, decode(testing.allocator, file, .{ .max_side = 0 }));
+        const jpeg = try testFile(1, 1, 24, @fromBackingInt(4), 0, &.{ 0, 0, 0, 0 });
+        defer testing.allocator.free(jpeg);
+        try testing.expectError(error.UnsupportedFormat, decode(testing.allocator, jpeg, .{}));
     }
-}
+};
 
-/// A 40 byte header BMP around `rest`, which is the palette or masks then the pixels.
-fn testFile(width: i32, height: i32, bpp: u16, compression: Compression, colors: u32, rest: []const u8) ![]u8 {
-    var out: std.Io.Writer.Allocating = .init(testing.allocator);
-    errdefer out.deinit();
-    const w = &out.writer;
-    try w.writeAll("BM");
-    try w.writeInt(u32, @intCast(54 + rest.len), .little);
-    try w.writeInt(u32, 0, .little);
-    const palette_bytes: u32 = if (bpp <= 8) 4 * (if (colors == 0) @as(u32, 1) << @intCast(bpp) else colors) else if (compression == .bitfields) 12 else 0;
-    try w.writeInt(u32, 54 + palette_bytes, .little);
-    try w.writeInt(u32, 40, .little);
-    try w.writeInt(i32, width, .little);
-    try w.writeInt(i32, height, .little);
-    try w.writeInt(u16, 1, .little);
-    try w.writeInt(u16, bpp, .little);
-    try w.writeInt(u32, @backingInt(compression), .little);
-    try w.splatByteAll(0, 12);
-    try w.writeInt(u32, colors, .little);
-    try w.writeInt(u32, 0, .little);
-    try w.writeAll(rest);
-    return out.toOwnedSlice();
-}
-
-test "palettes, top down rows and 16 bit masks" {
-    // 1 bit, 3 by 2, bottom row first: the top row's 1 0 1, the bottom's 0 1 1
-    const one = try testFile(3, 2, 1, .rgb, 2, &(.{ 10, 20, 30, 0, 40, 50, 60, 0 } ++ .{ 0b0110_0000, 0, 0, 0, 0b1010_0000, 0, 0, 0 }));
-    defer testing.allocator.free(one);
-    const a = try decode(testing.allocator, one, .{});
-    defer a.deinit();
-    const c0: RGBA8U = .{ .r = 30, .g = 20, .b = 10 };
-    const c1: RGBA8U = .{ .r = 60, .g = 50, .b = 40 };
-    try testing.expectEqualSlices(RGBA8U, &.{ c1, c0, c1, c0, c1, c1 }, a.data);
-
-    // 4 bit top down, 3 by 1
-    const four = try testFile(3, -1, 4, .rgb, 3, &(.{ 0, 0, 0, 0, 1, 2, 3, 0, 4, 5, 6, 0 } ++ .{ 0x21, 0x00, 0, 0 }));
-    defer testing.allocator.free(four);
-    const b = try decode(testing.allocator, four, .{});
-    defer b.deinit();
-    try testing.expectEqualSlices(RGBA8U, &.{ .{ .r = 6, .g = 5, .b = 4 }, .{ .r = 3, .g = 2, .b = 1 }, .{} }, b.data);
-
-    // 16 bit 5:6:5 through masks, white then pure green
-    const masks = std.mem.toBytes([3]u32{ 0xf800, 0x07e0, 0x001f });
-    const sixteen = try testFile(2, 1, 16, .bitfields, 0, &(masks ++ .{ 0xff, 0xff, 0xe0, 0x07 }));
-    defer testing.allocator.free(sixteen);
-    const c = try decode(testing.allocator, sixteen, .{});
-    defer c.deinit();
-    try testing.expectEqualSlices(RGBA8U, &.{ .{ .r = 255, .g = 255, .b = 255 }, .{ .g = 255 } }, c.data);
-}
-
-test "32 bit with alpha all 0 is opaque" {
-    const file = try testFile(2, 1, 32, .rgb, 0, &.{ 1, 2, 3, 0, 4, 5, 6, 0 });
-    defer testing.allocator.free(file);
-    const image = try decode(testing.allocator, file, .{});
-    defer image.deinit();
-    try testing.expectEqualSlices(RGBA8U, &.{ .{ .r = 3, .g = 2, .b = 1 }, .{ .r = 6, .g = 5, .b = 4 } }, image.data);
-}
-
-test "RLE8 and RLE4" {
-    const palette = [_]u8{ 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 20, 0, 0, 0, 30, 0 };
-    // 4 by 2: bottom row a run of 3 index 1 then end of line, top row 3 as they are (padded) then end
-    const rle8 = try testFile(4, 2, 8, .rle8, 4, &(palette ++ .{ 3, 1, 0, 0, 0, 3, 2, 3, 0, 0, 0, 1 }));
-    defer testing.allocator.free(rle8);
-    const a = try decode(testing.allocator, rle8, .{});
-    defer a.deinit();
-    const c: [4]RGBA8U = .{ .{}, .{ .r = 10 }, .{ .r = 20 }, .{ .r = 30 } };
-    try testing.expectEqualSlices(RGBA8U, &.{ c[2], c[3], c[0], c[0], c[1], c[1], c[1], c[0] }, a.data);
-
-    // RLE4: bottom row 4 alternating 1 and 2, end of line, a jump right 1, then 3 as they are
-    const rle4 = try testFile(4, 2, 4, .rle4, 4, &(palette ++ .{ 4, 0x12, 0, 0, 0, 2, 1, 0, 0, 3, 0x32, 0x10, 0, 1 }));
-    defer testing.allocator.free(rle4);
-    const b = try decode(testing.allocator, rle4, .{});
-    defer b.deinit();
-    try testing.expectEqualSlices(RGBA8U, &.{ c[0], c[3], c[2], c[1], c[1], c[2], c[1], c[2] }, b.data);
-}
-
-test "bad files are refused" {
-    var pixels = [_]RGBA8U{.{ .r = 1, .a = 2 }};
-    const image = try RawImageData(RGBA8U).initFromBuffer(testing.allocator, .{ .width = 1, .height = 1 }, std.mem.sliceAsBytes(&pixels));
-    defer image.deinit();
-    const file = try encode(testing.allocator, image);
-    defer testing.allocator.free(file);
-    for (0..file.len) |len| try testing.expectError(error.InvalidImage, decode(testing.allocator, file[0..len], .{}));
-    try testing.expectError(error.TooBig, decode(testing.allocator, file, .{ .max_side = 0 }));
-    const jpeg = try testFile(1, 1, 24, @fromBackingInt(4), 0, &.{ 0, 0, 0, 0 });
-    defer testing.allocator.free(jpeg);
-    try testing.expectError(error.UnsupportedFormat, decode(testing.allocator, jpeg, .{}));
+test {
+    _ = tests;
 }

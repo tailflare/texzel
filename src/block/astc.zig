@@ -6,7 +6,6 @@ const std = @import("std");
 const pixel_formats = @import("../pixel_formats.zig");
 const RGBA8U = pixel_formats.RGBA8U;
 const RGBA16F = pixel_formats.RGBA16F;
-const testing = @import("../testing.zig");
 
 pub const Profile = enum {
     /// UNORM and sRGB textures, decoded to 8 bits.
@@ -62,9 +61,6 @@ pub fn ASTCBlock(comptime width: u8, comptime height: u8, comptime profile: Prof
         }
     };
 }
-
-/// What the LDR profile outputs for blocks that can't be decoded.
-const error_color = Profile.ldr.errorTexel();
 
 fn decode(comptime width: u8, comptime height: u8, comptime profile: Profile, block: u128, srgb: bool) [@as(usize, width) * height]profile.Texel() {
     const texel_count = @as(usize, width) * height;
@@ -1156,77 +1152,88 @@ fn hash52(seed: u32) u32 {
     return p;
 }
 
-test "astc reserved block modes give the error color" {
-    // An all zero block mode is reserved
-    const texels = decode(4, 4, .ldr, 0, false);
-    for (texels) |t| try std.testing.expectEqual(error_color, t);
-}
+const tests = struct {
+    const testing = @import("../testing.zig");
 
-test "astc void extent" {
-    // No extent, color (0x1234, 0x5678, 0x9ABC, 0xFFFF)
-    const block: u128 = 0x1FC | (0b11 << 10) | (((@as(u128, 1) << 52) - 1) << 12) |
-        (@as(u128, 0x1234) << 64) | (@as(u128, 0x5678) << 80) | (@as(u128, 0x9ABC) << 96) | (@as(u128, 0xFFFF) << 112);
-    for (decode(6, 6, .ldr, block, false)) |t| try std.testing.expectEqual(RGBA8U{ .r = 0x12, .g = 0x56, .b = 0x9A, .a = 0xFF }, t);
+    /// What the LDR profile outputs for blocks that can't be decoded.
+    const error_color = Profile.ldr.errorTexel();
 
-    // HDR constant colors aren't allowed in the LDR profile
-    for (decode(6, 6, .ldr, block | (1 << 9), false)) |t| try std.testing.expectEqual(error_color, t);
-}
+    test "astc reserved block modes give the error color" {
+        // An all zero block mode is reserved
+        const texels = decode(4, 4, .ldr, 0, false);
+        for (texels) |t| try std.testing.expectEqual(error_color, t);
+    }
 
-test "astc unquantization tables cover the full output range" {
-    // Trit and quint orderings aren't monotonic, but every range reaches both ends
-    for (0..21) |ri| {
-        const e = Range.encodings[ri];
-        const levels: u32 = (@as(u32, 1) << e.bits) * @as(u32, if (e.trit) 3 else if (e.quint) 5 else 1);
-        if (levels >= 6) {
-            try std.testing.expectEqual(@as(u8, 0), std.mem.min(u8, color_unquantize[ri][0..levels]));
-            try std.testing.expectEqual(@as(u8, 255), std.mem.max(u8, color_unquantize[ri][0..levels]));
-        }
-        if (ri < 12) {
-            try std.testing.expectEqual(@as(u8, 0), std.mem.min(u8, weight_unquantize[ri][0..levels]));
-            try std.testing.expectEqual(@as(u8, 64), std.mem.max(u8, weight_unquantize[ri][0..levels]));
+    test "astc void extent" {
+        // No extent, color (0x1234, 0x5678, 0x9ABC, 0xFFFF)
+        const block: u128 = 0x1FC | (0b11 << 10) | (((@as(u128, 1) << 52) - 1) << 12) |
+            (@as(u128, 0x1234) << 64) | (@as(u128, 0x5678) << 80) | (@as(u128, 0x9ABC) << 96) | (@as(u128, 0xFFFF) << 112);
+        for (decode(6, 6, .ldr, block, false)) |t| try std.testing.expectEqual(RGBA8U{ .r = 0x12, .g = 0x56, .b = 0x9A, .a = 0xFF }, t);
+
+        // HDR constant colors aren't allowed in the LDR profile
+        for (decode(6, 6, .ldr, block | (1 << 9), false)) |t| try std.testing.expectEqual(error_color, t);
+    }
+
+    test "astc unquantization tables cover the full output range" {
+        // Trit and quint orderings aren't monotonic, but every range reaches both ends
+        for (0..21) |ri| {
+            const e = Range.encodings[ri];
+            const levels: u32 = (@as(u32, 1) << e.bits) * @as(u32, if (e.trit) 3 else if (e.quint) 5 else 1);
+            if (levels >= 6) {
+                try std.testing.expectEqual(@as(u8, 0), std.mem.min(u8, color_unquantize[ri][0..levels]));
+                try std.testing.expectEqual(@as(u8, 255), std.mem.max(u8, color_unquantize[ri][0..levels]));
+            }
+            if (ri < 12) {
+                try std.testing.expectEqual(@as(u8, 0), std.mem.min(u8, weight_unquantize[ri][0..levels]));
+                try std.testing.expectEqual(@as(u8, 64), std.mem.max(u8, weight_unquantize[ri][0..levels]));
+            }
         }
     }
-}
 
-test "astc decode" {
-    try testing.expectDecodeHash(.astc_4x4, RGBA8U, "ziggy.astc4x4", .{ .width = 512, .height = 512 }, .{}, 0x25A699BE);
-    try testing.expectDecodeHash(.astc_6x5, RGBA8U, "ziggy.astc6x5", .{ .width = 512, .height = 512 }, .{}, 0xBD0AF2FE);
-    try testing.expectDecodeHash(.astc_8x8, RGBA8U, "ziggy.astc8x8", .{ .width = 512, .height = 512 }, .{}, 0x28DBBEF2);
-    try testing.expectDecodeHash(.astc_12x12, RGBA8U, "ziggy.astc12x12", .{ .width = 512, .height = 512 }, .{}, 0xAD51BF9C);
-    try testing.expectDecodeHash(.astc_6x6, RGBA8U, "night.astc6x6", .{ .width = 1024, .height = 512 }, .{}, 0x554848C2);
-    try testing.expectDecodeHash(.astc_5x4, RGBA8U, "alpha_gradient.astc5x4", .{ .width = 960, .height = 480 }, .{}, 0x5EBD6A2B);
-    try testing.expectDecodeHash(.astc_10x8, RGBA8U, "alpha_gradient.astc10x8", .{ .width = 960, .height = 480 }, .{}, 0x86E0A4B8);
-}
+    test "astc decode" {
+        try testing.expectDecodeHash(.astc_4x4, RGBA8U, "ziggy.astc4x4", .{ .width = 512, .height = 512 }, .{}, 0x25A699BE);
+        try testing.expectDecodeHash(.astc_6x5, RGBA8U, "ziggy.astc6x5", .{ .width = 512, .height = 512 }, .{}, 0xBD0AF2FE);
+        try testing.expectDecodeHash(.astc_8x8, RGBA8U, "ziggy.astc8x8", .{ .width = 512, .height = 512 }, .{}, 0x28DBBEF2);
+        try testing.expectDecodeHash(.astc_12x12, RGBA8U, "ziggy.astc12x12", .{ .width = 512, .height = 512 }, .{}, 0xAD51BF9C);
+        try testing.expectDecodeHash(.astc_6x6, RGBA8U, "night.astc6x6", .{ .width = 1024, .height = 512 }, .{}, 0x554848C2);
+        try testing.expectDecodeHash(.astc_5x4, RGBA8U, "alpha_gradient.astc5x4", .{ .width = 960, .height = 480 }, .{}, 0x5EBD6A2B);
+        try testing.expectDecodeHash(.astc_10x8, RGBA8U, "alpha_gradient.astc10x8", .{ .width = 960, .height = 480 }, .{}, 0x86E0A4B8);
+    }
 
-test "astc decode srgb" {
-    try testing.expectDecodeHash(.astc_8x8, RGBA8U, "ziggy.astc8x8", .{ .width = 512, .height = 512 }, .{ .srgb = true }, 0xB42BB730);
-    try testing.expectDecodeHash(.astc_5x4, RGBA8U, "alpha_gradient.astc5x4", .{ .width = 960, .height = 480 }, .{ .srgb = true }, 0x5A038680);
-}
+    test "astc decode srgb" {
+        try testing.expectDecodeHash(.astc_8x8, RGBA8U, "ziggy.astc8x8", .{ .width = 512, .height = 512 }, .{ .srgb = true }, 0xB42BB730);
+        try testing.expectDecodeHash(.astc_5x4, RGBA8U, "alpha_gradient.astc5x4", .{ .width = 960, .height = 480 }, .{ .srgb = true }, 0x5A038680);
+    }
 
-test "astc hdr decode" {
-    const RGBA16Fmt = pixel_formats.RGBA16F;
-    try testing.expectDecodeHash(.astc_hdr_4x4, RGBA16Fmt, "night.astchdr4x4", .{ .width = 1024, .height = 512 }, .{}, 0xB4B5A76F);
-    try testing.expectDecodeHash(.astc_hdr_6x6, RGBA16Fmt, "night.astchdr6x6", .{ .width = 1024, .height = 512 }, .{}, 0x9F270987);
-    try testing.expectDecodeHash(.astc_hdr_8x5, RGBA16Fmt, "night.astchdr8x5", .{ .width = 1024, .height = 512 }, .{}, 0x4898D200);
-    try testing.expectDecodeHash(.astc_hdr_12x12, RGBA16Fmt, "night.astchdr12x12", .{ .width = 1024, .height = 512 }, .{}, 0x25A6AC39);
-    // These use the HDR alpha modes
-    try testing.expectDecodeHash(.astc_hdr_6x6, RGBA16Fmt, "alpha_gradient.astchdr6x6", .{ .width = 960, .height = 480 }, .{}, 0x7E80F5F0);
-    try testing.expectDecodeHash(.astc_hdr_10x6, RGBA16Fmt, "alpha_gradient.astchdr10x6", .{ .width = 960, .height = 480 }, .{}, 0x623CB018);
-    try testing.expectDecodeHash(.astc_hdr_8x8, RGBA16Fmt, "alpha_gradient.astchdr8x8", .{ .width = 960, .height = 480 }, .{}, 0x150C5760);
-}
+    test "astc hdr decode" {
+        const RGBA16Fmt = pixel_formats.RGBA16F;
+        try testing.expectDecodeHash(.astc_hdr_4x4, RGBA16Fmt, "night.astchdr4x4", .{ .width = 1024, .height = 512 }, .{}, 0xB4B5A76F);
+        try testing.expectDecodeHash(.astc_hdr_6x6, RGBA16Fmt, "night.astchdr6x6", .{ .width = 1024, .height = 512 }, .{}, 0x9F270987);
+        try testing.expectDecodeHash(.astc_hdr_8x5, RGBA16Fmt, "night.astchdr8x5", .{ .width = 1024, .height = 512 }, .{}, 0x4898D200);
+        try testing.expectDecodeHash(.astc_hdr_12x12, RGBA16Fmt, "night.astchdr12x12", .{ .width = 1024, .height = 512 }, .{}, 0x25A6AC39);
+        // These use the HDR alpha modes
+        try testing.expectDecodeHash(.astc_hdr_6x6, RGBA16Fmt, "alpha_gradient.astchdr6x6", .{ .width = 960, .height = 480 }, .{}, 0x7E80F5F0);
+        try testing.expectDecodeHash(.astc_hdr_10x6, RGBA16Fmt, "alpha_gradient.astchdr10x6", .{ .width = 960, .height = 480 }, .{}, 0x623CB018);
+        try testing.expectDecodeHash(.astc_hdr_8x8, RGBA16Fmt, "alpha_gradient.astchdr8x8", .{ .width = 960, .height = 480 }, .{}, 0x150C5760);
+    }
 
-test "astc hdr profile decodes ldr blocks" {
-    const RGBA16Fmt = pixel_formats.RGBA16F;
-    try testing.expectDecodeHash(.astc_hdr_4x4, RGBA16Fmt, "ziggy.astc4x4", .{ .width = 512, .height = 512 }, .{}, 0x2408C0E7);
-    try testing.expectDecodeHash(.astc_hdr_10x8, RGBA16Fmt, "alpha_gradient.astc10x8", .{ .width = 960, .height = 480 }, .{}, 0x6D9B5CE7);
-}
+    test "astc hdr profile decodes ldr blocks" {
+        const RGBA16Fmt = pixel_formats.RGBA16F;
+        try testing.expectDecodeHash(.astc_hdr_4x4, RGBA16Fmt, "ziggy.astc4x4", .{ .width = 512, .height = 512 }, .{}, 0x2408C0E7);
+        try testing.expectDecodeHash(.astc_hdr_10x8, RGBA16Fmt, "alpha_gradient.astc10x8", .{ .width = 960, .height = 480 }, .{}, 0x6D9B5CE7);
+    }
 
-test "astc hdr void extent and errors" {
-    // Half float constant color (1.0, 2.0, 0.5, 1.0)
-    const block: u128 = 0x1FC | (1 << 9) | (0b11 << 10) | (((@as(u128, 1) << 52) - 1) << 12) |
-        (@as(u128, 0x3C00) << 64) | (@as(u128, 0x4000) << 80) | (@as(u128, 0x3800) << 96) | (@as(u128, 0x3C00) << 112);
-    for (decode(4, 4, .hdr, block, false)) |t| try std.testing.expectEqual(RGBA16F{ .r = 1.0, .g = 2.0, .b = 0.5, .a = 1.0 }, t);
+    test "astc hdr void extent and errors" {
+        // Half float constant color (1.0, 2.0, 0.5, 1.0)
+        const block: u128 = 0x1FC | (1 << 9) | (0b11 << 10) | (((@as(u128, 1) << 52) - 1) << 12) |
+            (@as(u128, 0x3C00) << 64) | (@as(u128, 0x4000) << 80) | (@as(u128, 0x3800) << 96) | (@as(u128, 0x3C00) << 112);
+        for (decode(4, 4, .hdr, block, false)) |t| try std.testing.expectEqual(RGBA16F{ .r = 1.0, .g = 2.0, .b = 0.5, .a = 1.0 }, t);
 
-    // Errors are NaN in the HDR profile
-    for (decode(4, 4, .hdr, 0, false)) |t| try std.testing.expect(std.math.isNan(t.r) and std.math.isNan(t.a));
+        // Errors are NaN in the HDR profile
+        for (decode(4, 4, .hdr, 0, false)) |t| try std.testing.expect(std.math.isNan(t.r) and std.math.isNan(t.a));
+    }
+};
+
+test {
+    _ = tests;
 }

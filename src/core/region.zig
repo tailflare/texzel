@@ -1,6 +1,4 @@
 //! Parts of a surface, copied in their own format without decoding.
-
-const std = @import("std");
 const Dimensions = @import("Dimensions.zig");
 const Format = @import("format.zig").Format;
 
@@ -46,25 +44,33 @@ pub fn copy(format: Format, dimensions: Dimensions, from: []const u8, region: Re
     for (0..part.rows) |r| @memcpy(into[r * part.row ..][0..part.row], from[(top + r) * all.row + skip ..][0..part.row]);
 }
 
-const testing = std.testing;
+const tests = struct {
+    const std = @import("std");
 
-test "a region is copied by its blocks, when it's on their edges" {
-    var texels: [4 * 3]u32 = undefined;
-    for (&texels, 0..) |*t, i| t.* = @intCast(i);
-    const dims: Dimensions = .{ .width = 4, .height = 3 };
-    var three: [3]u32 = undefined;
-    try copy(.r8g8b8a8_unorm, dims, std.mem.sliceAsBytes(&texels), .{ .x = 1, .y = 1, .width = 3, .height = 1 }, std.mem.sliceAsBytes(&three));
-    try testing.expectEqualSlices(u32, &.{ 5, 6, 7 }, &three);
-    try testing.expectError(error.Outside, copy(.r8g8b8a8_unorm, dims, std.mem.sliceAsBytes(&texels), .{ .x = 4, .y = 0, .width = 1, .height = 1 }, std.mem.sliceAsBytes(three[0..1])));
+    const testing = std.testing;
 
-    // Two by one blocks of 8 bytes, 6 texels wide so the last block is cut
-    var blocks: [16]u8 = undefined;
-    for (&blocks, 0..) |*b, i| b.* = @intCast(i);
-    const bc: Dimensions = .{ .width = 6, .height = 4 };
-    var one: [8]u8 = undefined;
-    try testing.expect(fitsBlocks(.bc1_rgba_unorm, bc, .{ .x = 4, .y = 0, .width = 2, .height = 4 }));
-    try copy(.bc1_rgba_unorm, bc, &blocks, .{ .x = 4, .y = 0, .width = 2, .height = 4 }, &one);
-    try testing.expectEqualSlices(u8, blocks[8..], &one);
-    try testing.expectEqual(8, size(.bc1_rgba_unorm, .{ .x = 4, .y = 0, .width = 2, .height = 4 }));
-    try testing.expectError(error.Unaligned, copy(.bc1_rgba_unorm, bc, &blocks, .{ .x = 1, .y = 0, .width = 2, .height = 2 }, &one));
+    test "a region is copied by its blocks, when it's on their edges" {
+        var texels: [4 * 3]u32 = undefined;
+        for (&texels, 0..) |*t, i| t.* = @intCast(i);
+        const dims: Dimensions = .{ .width = 4, .height = 3 };
+        var three: [3]u32 = undefined;
+        try copy(.r8g8b8a8_unorm, dims, std.mem.sliceAsBytes(&texels), .{ .x = 1, .y = 1, .width = 3, .height = 1 }, std.mem.sliceAsBytes(&three));
+        try testing.expectEqualSlices(u32, &.{ 5, 6, 7 }, &three);
+        try testing.expectError(error.Outside, copy(.r8g8b8a8_unorm, dims, std.mem.sliceAsBytes(&texels), .{ .x = 4, .y = 0, .width = 1, .height = 1 }, std.mem.sliceAsBytes(three[0..1])));
+
+        // Two by one blocks of 8 bytes, 6 texels wide so the last block is cut
+        var blocks: [16]u8 = undefined;
+        for (&blocks, 0..) |*b, i| b.* = @intCast(i);
+        const bc: Dimensions = .{ .width = 6, .height = 4 };
+        var one: [8]u8 = undefined;
+        try testing.expect(fitsBlocks(.bc1_rgba_unorm, bc, .{ .x = 4, .y = 0, .width = 2, .height = 4 }));
+        try copy(.bc1_rgba_unorm, bc, &blocks, .{ .x = 4, .y = 0, .width = 2, .height = 4 }, &one);
+        try testing.expectEqualSlices(u8, blocks[8..], &one);
+        try testing.expectEqual(8, size(.bc1_rgba_unorm, .{ .x = 4, .y = 0, .width = 2, .height = 4 }));
+        try testing.expectError(error.Unaligned, copy(.bc1_rgba_unorm, bc, &blocks, .{ .x = 1, .y = 0, .width = 2, .height = 2 }, &one));
+    }
+};
+
+test {
+    _ = tests;
 }

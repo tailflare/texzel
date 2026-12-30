@@ -346,152 +346,158 @@ fn legacyPixelFormat(s: Shape) ?PixelFormat {
     };
 }
 
-const testing = std.testing;
+const tests = struct {
+    const testing = std.testing;
 
-/// Writes `s` with each byte of its data set to its index, and parses it back.
-fn roundTrip(s: Shape, options: WriteOptions, file: *std.Io.Writer.Allocating) !Texture {
-    const data = try testing.allocator.alloc(u8, s.dataSize());
-    defer testing.allocator.free(data);
-    for (data, 0..) |*b, i| b.* = @truncate(i);
-    try write(&file.writer, try Texture.view(s, .item_major, data), options);
-    const t = try parse(file.written(), .{});
-    try testing.expectEqualSlices(u8, data, t.data);
-    try testing.expectEqualDeep(s, t.shape);
-    return t;
-}
+    /// Writes `s` with each byte of its data set to its index, and parses it back.
+    fn roundTrip(s: Shape, options: WriteOptions, file: *std.Io.Writer.Allocating) !Texture {
+        const data = try testing.allocator.alloc(u8, s.dataSize());
+        defer testing.allocator.free(data);
+        for (data, 0..) |*b, i| b.* = @truncate(i);
+        try write(&file.writer, try Texture.view(s, .item_major, data), options);
+        const t = try parse(file.written(), .{});
+        try testing.expectEqualSlices(u8, data, t.data);
+        try testing.expectEqualDeep(s, t.shape);
+        return t;
+    }
 
-test "a BC1 texture with mips writes a legacy header, and its mips are found again" {
-    var file: std.Io.Writer.Allocating = .init(testing.allocator);
-    defer file.deinit();
-    const s: Shape = .{ .format = .bc1_rgba_unorm, .width = 10, .height = 6, .levels = 4 };
-    const t = try roundTrip(s, .{}, &file);
-    try testing.expectEqual(4 + 124, file.written().len - t.data.len);
-    // 3x2 blocks, then 2x1, then 1x1 twice
-    try testing.expectEqual(48 + 16 + 8 + 8, t.data.len);
-    try testing.expectEqual(16, (try t.surface(0, 1)).len);
-    try testing.expectEqual(48, (try t.surface(0, 1))[0]);
-    try testing.expectError(error.OutOfRange, t.surface(0, 4));
-}
-
-test "sRGB, arrays and alpha modes need the DX10 header" {
-    var file: std.Io.Writer.Allocating = .init(testing.allocator);
-    defer file.deinit();
-    const s: Shape = .{ .format = .bc7_srgb, .width = 8, .height = 8, .layers = 3, .alpha = .straight };
-    const t = try roundTrip(s, .{}, &file);
-    try testing.expectEqual(4 + 124 + 20, file.written().len - t.data.len);
-    try testing.expectEqual(64, (try t.surface(2, 0)).len);
-    try testing.expectEqual(128, (try t.surface(2, 0))[0]);
-}
-
-test "cubes and volumes lay out their faces and slices" {
-    {
+    test "a BC1 texture with mips writes a legacy header, and its mips are found again" {
         var file: std.Io.Writer.Allocating = .init(testing.allocator);
         defer file.deinit();
-        const s: Shape = .{ .format = .r8g8b8a8_unorm, .width = 4, .height = 4, .levels = 3, .cube = true };
+        const s: Shape = .{ .format = .bc1_rgba_unorm, .width = 10, .height = 6, .levels = 4 };
         const t = try roundTrip(s, .{}, &file);
-        // Each face is 64 + 16 + 4 bytes
-        try testing.expectEqual(84 * 6, t.data.len);
-        try testing.expectEqual(@as(u8, @truncate(84 * 5 + 64)), (try t.surface(5, 1))[0]);
-    }
-    {
-        var file: std.Io.Writer.Allocating = .init(testing.allocator);
-        defer file.deinit();
-        const s: Shape = .{ .format = .r16g16b16a16_sfloat, .width = 4, .height = 2, .depth = 4, .levels = 2, .dimension = .texture3d };
-        const t = try roundTrip(s, .{ .header = .dx10 }, &file);
-        // 4x2x4 texels then 2x1x2, 8 bytes each
-        try testing.expectEqual(32 * 8 + 4 * 8, t.data.len);
-        try testing.expectEqual(32, (try t.surface(0, 1)).len);
-    }
-}
-
-test "level major textures are written item by item" {
-    const s: Shape = .{ .format = .r8_unorm, .width = 2, .height = 1, .levels = 2, .layers = 2 };
-    // Level 0 of both layers, then level 1 of both
-    const by_level = [_]u8{ 0, 1, 10, 11, 2, 12 };
-    var file: std.Io.Writer.Allocating = .init(testing.allocator);
-    defer file.deinit();
-    try write(&file.writer, try Texture.view(s, .level_major, &by_level), .{});
-    try testing.expectEqualSlices(u8, &.{ 0, 1, 2, 10, 11, 12 }, (try parse(file.written(), .{})).data);
-}
-
-test "legacy headers read what older tools wrote" {
-    var bytes: [4 + 124 + 16]u8 = @splat(0);
-    @memcpy(bytes[0..4], magic);
-    var h: Header = std.mem.zeroes(Header);
-    h.size = header_size;
-    h.flags = flags.caps | flags.height | flags.width | flags.pixel_format;
-    h.width = 2;
-    h.height = 2;
-    h.caps = caps.texture;
-    // A8R8G8B8, which is BGRA in memory
-    h.pixel_format = .{ .size = 32, .flags = pf_flags.rgb | pf_flags.alpha_pixels, .four_cc = 0, .rgb_bit_count = 32, .r_mask = 0xff0000, .g_mask = 0xff00, .b_mask = 0xff, .a_mask = 0xff000000 };
-    @memcpy(bytes[4..][0..124], std.mem.asBytes(&h));
-    try testing.expectEqual(Format.b8g8r8a8_unorm, (try parse(&bytes, .{})).shape.format);
-
-    // Without the alpha flag its mask is ignored
-    h.pixel_format.flags = pf_flags.rgb;
-    h.pixel_format.a_mask = 0;
-    @memcpy(bytes[4..][0..124], std.mem.asBytes(&h));
-    try testing.expectEqual(Format.b8g8r8x8_unorm, (try parse(&bytes, .{})).shape.format);
-
-    // DXT2 is BC2 with premultiplied alpha, and 2x2 is one block
-    h.pixel_format = .{ .size = 32, .flags = pf_flags.four_cc, .four_cc = fourCC("DXT2"), .rgb_bit_count = 0, .r_mask = 0, .g_mask = 0, .b_mask = 0, .a_mask = 0 };
-    @memcpy(bytes[4..][0..124], std.mem.asBytes(&h));
-    const t = try parse(&bytes, .{});
-    try testing.expectEqual(Format.bc2_unorm, t.shape.format);
-    try testing.expectEqual(tex.AlphaMode.premultiplied, t.shape.alpha);
-
-    // 24 bit RGB, which DXGI has nothing for
-    h.pixel_format = .{ .size = 32, .flags = pf_flags.rgb, .four_cc = 0, .rgb_bit_count = 24, .r_mask = 0xff0000, .g_mask = 0xff00, .b_mask = 0xff, .a_mask = 0 };
-    @memcpy(bytes[4..][0..124], std.mem.asBytes(&h));
-    try testing.expectEqual(Format.b8g8r8_unorm, (try parse(&bytes, .{})).shape.format);
-
-    h.pixel_format.rgb_bit_count = 12;
-    @memcpy(bytes[4..][0..124], std.mem.asBytes(&h));
-    try testing.expectError(error.UnsupportedFormat, parse(&bytes, .{}));
-}
-
-test "legacy formats write the masks they're read by" {
-    inline for (.{ Format.b8g8r8_unorm, Format.a1r5g5b5_unorm, Format.r8_unorm, Format.r8g8b8a8_unorm, Format.a8_unorm }) |f| {
-        var file: std.Io.Writer.Allocating = .init(testing.allocator);
-        defer file.deinit();
-        const t = try roundTrip(.{ .format = f, .width = 2, .height = 2 }, .{}, &file);
         try testing.expectEqual(4 + 124, file.written().len - t.data.len);
+        // 3x2 blocks, then 2x1, then 1x1 twice
+        try testing.expectEqual(48 + 16 + 8 + 8, t.data.len);
+        try testing.expectEqual(16, (try t.surface(0, 1)).len);
+        try testing.expectEqual(48, (try t.surface(0, 1))[0]);
+        try testing.expectError(error.OutOfRange, t.surface(0, 4));
     }
-    // A format DXGI hasn't, that the legacy header can't say either
-    var file: std.Io.Writer.Allocating = .init(testing.allocator);
-    defer file.deinit();
-    const block: [8]u8 = @splat(0);
-    try testing.expectError(error.UnsupportedFormat, write(&file.writer, try Texture.view(.{ .format = .etc2_r8g8b8_unorm, .width = 4, .height = 4 }, .item_major, &block), .{}));
-}
 
-test "files that aren't whole or aren't DDS are refused" {
-    var file: std.Io.Writer.Allocating = .init(testing.allocator);
-    defer file.deinit();
-    _ = try roundTrip(.{ .format = .bc3_unorm, .width = 8, .height = 8 }, .{}, &file);
-    const bytes = file.written();
-    try testing.expectError(error.InvalidImage, parse(bytes[0 .. bytes.len - 1], .{}));
-    try testing.expectError(error.InvalidImage, parse(bytes[0..100], .{}));
-    var wrong = try testing.allocator.dupe(u8, bytes);
-    defer testing.allocator.free(wrong);
-    wrong[0] = 'X';
-    try testing.expectError(error.InvalidImage, parse(wrong, .{}));
-}
+    test "sRGB, arrays and alpha modes need the DX10 header" {
+        var file: std.Io.Writer.Allocating = .init(testing.allocator);
+        defer file.deinit();
+        const s: Shape = .{ .format = .bc7_srgb, .width = 8, .height = 8, .layers = 3, .alpha = .straight };
+        const t = try roundTrip(s, .{}, &file);
+        try testing.expectEqual(4 + 124 + 20, file.written().len - t.data.len);
+        try testing.expectEqual(64, (try t.surface(2, 0)).len);
+        try testing.expectEqual(128, (try t.surface(2, 0))[0]);
+    }
 
-test "a decoded DDS matches decoding the raw blocks" {
-    const texzel = @import("../texzel.zig");
-    const read = @import("../testing.zig").readResource;
-    const blocks = try read("ziggy.bc7");
-    defer testing.allocator.free(blocks);
-    const s: Shape = .{ .format = .bc7_unorm, .width = 512, .height = 512 };
+    test "cubes and volumes lay out their faces and slices" {
+        {
+            var file: std.Io.Writer.Allocating = .init(testing.allocator);
+            defer file.deinit();
+            const s: Shape = .{ .format = .r8g8b8a8_unorm, .width = 4, .height = 4, .levels = 3, .cube = true };
+            const t = try roundTrip(s, .{}, &file);
+            // Each face is 64 + 16 + 4 bytes
+            try testing.expectEqual(84 * 6, t.data.len);
+            try testing.expectEqual(@as(u8, @truncate(84 * 5 + 64)), (try t.surface(5, 1))[0]);
+        }
+        {
+            var file: std.Io.Writer.Allocating = .init(testing.allocator);
+            defer file.deinit();
+            const s: Shape = .{ .format = .r16g16b16a16_sfloat, .width = 4, .height = 2, .depth = 4, .levels = 2, .dimension = .texture3d };
+            const t = try roundTrip(s, .{ .header = .dx10 }, &file);
+            // 4x2x4 texels then 2x1x2, 8 bytes each
+            try testing.expectEqual(32 * 8 + 4 * 8, t.data.len);
+            try testing.expectEqual(32, (try t.surface(0, 1)).len);
+        }
+    }
 
-    var file: std.Io.Writer.Allocating = .init(testing.allocator);
-    defer file.deinit();
-    try write(&file.writer, try Texture.view(s, .item_major, blocks), .{});
-    const t = try parse(file.written(), .{});
-    const image = try texzel.decodeSurface(testing.allocator, texzel.pixel_formats.RGBA8U, t.shape.format, t.shape.levelDimensions(0), try t.surface(0, 0), .{});
-    defer image.deinit();
-    const direct = try texzel.decode(testing.allocator, .bc7, texzel.pixel_formats.RGBA8U, s.levelDimensions(0), blocks, .{});
-    defer direct.deinit();
-    try testing.expectEqualSlices(u8, direct.asBuffer(), image.asBuffer());
+    test "level major textures are written item by item" {
+        const s: Shape = .{ .format = .r8_unorm, .width = 2, .height = 1, .levels = 2, .layers = 2 };
+        // Level 0 of both layers, then level 1 of both
+        const by_level = [_]u8{ 0, 1, 10, 11, 2, 12 };
+        var file: std.Io.Writer.Allocating = .init(testing.allocator);
+        defer file.deinit();
+        try write(&file.writer, try Texture.view(s, .level_major, &by_level), .{});
+        try testing.expectEqualSlices(u8, &.{ 0, 1, 2, 10, 11, 12 }, (try parse(file.written(), .{})).data);
+    }
+
+    test "legacy headers read what older tools wrote" {
+        var bytes: [4 + 124 + 16]u8 = @splat(0);
+        @memcpy(bytes[0..4], magic);
+        var h: Header = std.mem.zeroes(Header);
+        h.size = header_size;
+        h.flags = flags.caps | flags.height | flags.width | flags.pixel_format;
+        h.width = 2;
+        h.height = 2;
+        h.caps = caps.texture;
+        // A8R8G8B8, which is BGRA in memory
+        h.pixel_format = .{ .size = 32, .flags = pf_flags.rgb | pf_flags.alpha_pixels, .four_cc = 0, .rgb_bit_count = 32, .r_mask = 0xff0000, .g_mask = 0xff00, .b_mask = 0xff, .a_mask = 0xff000000 };
+        @memcpy(bytes[4..][0..124], std.mem.asBytes(&h));
+        try testing.expectEqual(Format.b8g8r8a8_unorm, (try parse(&bytes, .{})).shape.format);
+
+        // Without the alpha flag its mask is ignored
+        h.pixel_format.flags = pf_flags.rgb;
+        h.pixel_format.a_mask = 0;
+        @memcpy(bytes[4..][0..124], std.mem.asBytes(&h));
+        try testing.expectEqual(Format.b8g8r8x8_unorm, (try parse(&bytes, .{})).shape.format);
+
+        // DXT2 is BC2 with premultiplied alpha, and 2x2 is one block
+        h.pixel_format = .{ .size = 32, .flags = pf_flags.four_cc, .four_cc = fourCC("DXT2"), .rgb_bit_count = 0, .r_mask = 0, .g_mask = 0, .b_mask = 0, .a_mask = 0 };
+        @memcpy(bytes[4..][0..124], std.mem.asBytes(&h));
+        const t = try parse(&bytes, .{});
+        try testing.expectEqual(Format.bc2_unorm, t.shape.format);
+        try testing.expectEqual(tex.AlphaMode.premultiplied, t.shape.alpha);
+
+        // 24 bit RGB, which DXGI has nothing for
+        h.pixel_format = .{ .size = 32, .flags = pf_flags.rgb, .four_cc = 0, .rgb_bit_count = 24, .r_mask = 0xff0000, .g_mask = 0xff00, .b_mask = 0xff, .a_mask = 0 };
+        @memcpy(bytes[4..][0..124], std.mem.asBytes(&h));
+        try testing.expectEqual(Format.b8g8r8_unorm, (try parse(&bytes, .{})).shape.format);
+
+        h.pixel_format.rgb_bit_count = 12;
+        @memcpy(bytes[4..][0..124], std.mem.asBytes(&h));
+        try testing.expectError(error.UnsupportedFormat, parse(&bytes, .{}));
+    }
+
+    test "legacy formats write the masks they're read by" {
+        inline for (.{ Format.b8g8r8_unorm, Format.a1r5g5b5_unorm, Format.r8_unorm, Format.r8g8b8a8_unorm, Format.a8_unorm }) |f| {
+            var file: std.Io.Writer.Allocating = .init(testing.allocator);
+            defer file.deinit();
+            const t = try roundTrip(.{ .format = f, .width = 2, .height = 2 }, .{}, &file);
+            try testing.expectEqual(4 + 124, file.written().len - t.data.len);
+        }
+        // A format DXGI hasn't, that the legacy header can't say either
+        var file: std.Io.Writer.Allocating = .init(testing.allocator);
+        defer file.deinit();
+        const block: [8]u8 = @splat(0);
+        try testing.expectError(error.UnsupportedFormat, write(&file.writer, try Texture.view(.{ .format = .etc2_r8g8b8_unorm, .width = 4, .height = 4 }, .item_major, &block), .{}));
+    }
+
+    test "files that aren't whole or aren't DDS are refused" {
+        var file: std.Io.Writer.Allocating = .init(testing.allocator);
+        defer file.deinit();
+        _ = try roundTrip(.{ .format = .bc3_unorm, .width = 8, .height = 8 }, .{}, &file);
+        const bytes = file.written();
+        try testing.expectError(error.InvalidImage, parse(bytes[0 .. bytes.len - 1], .{}));
+        try testing.expectError(error.InvalidImage, parse(bytes[0..100], .{}));
+        var wrong = try testing.allocator.dupe(u8, bytes);
+        defer testing.allocator.free(wrong);
+        wrong[0] = 'X';
+        try testing.expectError(error.InvalidImage, parse(wrong, .{}));
+    }
+
+    test "a decoded DDS matches decoding the raw blocks" {
+        const texzel = @import("../texzel.zig");
+        const read = @import("../testing.zig").readResource;
+        const blocks = try read("ziggy.bc7");
+        defer testing.allocator.free(blocks);
+        const s: Shape = .{ .format = .bc7_unorm, .width = 512, .height = 512 };
+
+        var file: std.Io.Writer.Allocating = .init(testing.allocator);
+        defer file.deinit();
+        try write(&file.writer, try Texture.view(s, .item_major, blocks), .{});
+        const t = try parse(file.written(), .{});
+        const image = try texzel.decodeSurface(testing.allocator, texzel.pixel_formats.RGBA8U, t.shape.format, t.shape.levelDimensions(0), try t.surface(0, 0), .{});
+        defer image.deinit();
+        const direct = try texzel.decode(testing.allocator, .bc7, texzel.pixel_formats.RGBA8U, s.levelDimensions(0), blocks, .{});
+        defer direct.deinit();
+        try testing.expectEqualSlices(u8, direct.asBuffer(), image.asBuffer());
+    }
+};
+
+test {
+    _ = tests;
 }

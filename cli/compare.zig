@@ -105,13 +105,19 @@ fn printPsnr(w: *std.Io.Writer, v: f64) !void {
     try w.print("{d:>9.2} dB\n", .{v});
 }
 
-test "stats measure each channel and match as infinite" {
-    const P = RGBA32F;
-    const a = [_]P{ .{ .r = 1, .g = 0, .b = 0, .a = 1 }, .{ .r = 0, .g = 0, .b = 0, .a = 1 } };
-    const b = [_]P{ .{ .r = 0.9, .g = 0, .b = 0, .a = 1 }, .{ .r = 0, .g = 0, .b = 0, .a = 1 } };
-    const s: Stats = .of(&a, &b);
-    try std.testing.expectApproxEqAbs(0.1, s.max[0], 1e-6);
-    try std.testing.expectApproxEqAbs(0.005, s.mse(0, 0), 1e-6);
-    try std.testing.expect(std.math.isInf(s.psnr(3, 3)));
-    try std.testing.expectApproxEqAbs(-10 * std.math.log10(0.005 / 3.0), s.psnr(0, 2), 1e-3);
+const tests = struct {
+    test "stats measure each channel and match as infinite" {
+        const P = RGBA32F;
+        const a = [_]P{ .{ .r = 1, .g = 0, .b = 0, .a = 1 }, .{ .r = 0, .g = 0, .b = 0, .a = 1 } };
+        const b = [_]P{ .{ .r = 0.9, .g = 0, .b = 0, .a = 1 }, .{ .r = 0, .g = 0, .b = 0, .a = 1 } };
+        const s: Stats = .of(&a, &b);
+        try std.testing.expectApproxEqAbs(0.1, s.max[0], 1e-6);
+        try std.testing.expectApproxEqAbs(0.005, s.mse(0, 0), 1e-6);
+        try std.testing.expect(std.math.isInf(s.psnr(3, 3)));
+        try std.testing.expectApproxEqAbs(-10 * std.math.log10(0.005 / 3.0), s.psnr(0, 2), 1e-3);
+    }
+};
+
+test {
+    _ = tests;
 }

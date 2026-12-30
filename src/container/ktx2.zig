@@ -400,173 +400,179 @@ fn sample(w: *std.Io.Writer, channel: u32, bits: u32, offset: u32, range: [2]u32
     try w.writeInt(u32, range[1], .little);
 }
 
-const testing = std.testing;
+const tests = struct {
+    const testing = std.testing;
 
-/// Writes `s` with each byte of its data set to its index, and parses it back.
-fn roundTrip(s: Shape, options: WriteOptions, file: *std.Io.Writer.Allocating) !Texture {
-    const data = try testing.allocator.alloc(u8, s.dataSize());
-    defer testing.allocator.free(data);
-    for (data, 0..) |*b, n| b.* = @truncate(n * 7);
-    try write(testing.allocator, &file.writer, try Texture.view(s, .level_major, data), options);
-    var t = try parse(testing.allocator, file.written(), .{});
-    errdefer t.deinit();
-    var at: usize = 0;
-    for (0..s.levels) |l| {
-        const level = try t.levelData(@intCast(l));
-        try testing.expectEqualSlices(u8, data[at..][0..level.len], level);
-        at += level.len;
+    /// Writes `s` with each byte of its data set to its index, and parses it back.
+    fn roundTrip(s: Shape, options: WriteOptions, file: *std.Io.Writer.Allocating) !Texture {
+        const data = try testing.allocator.alloc(u8, s.dataSize());
+        defer testing.allocator.free(data);
+        for (data, 0..) |*b, n| b.* = @truncate(n * 7);
+        try write(testing.allocator, &file.writer, try Texture.view(s, .level_major, data), options);
+        var t = try parse(testing.allocator, file.written(), .{});
+        errdefer t.deinit();
+        var at: usize = 0;
+        for (0..s.levels) |l| {
+            const level = try t.levelData(@intCast(l));
+            try testing.expectEqualSlices(u8, data[at..][0..level.len], level);
+            at += level.len;
+        }
+        try testing.expectEqual(data.len, at);
+        try testing.expectEqualDeep(s, t.shape);
+        return t;
     }
-    try testing.expectEqual(data.len, at);
-    try testing.expectEqualDeep(s, t.shape);
-    return t;
-}
 
-test "mips are stored smallest first, each aligned, and found again" {
-    var file: std.Io.Writer.Allocating = .init(testing.allocator);
-    defer file.deinit();
-    // 3 byte texels, so levels sit 12 bytes apart
-    const s: Shape = .{ .format = .r8g8b8_unorm, .width = 5, .height = 3, .levels = 3 };
-    var t = try roundTrip(s, .{}, &file);
-    defer t.deinit();
-    const bytes = file.written();
-    var previous: u64 = std.math.maxInt(u64);
-    for (0..3) |level| {
-        const offset = int(u64, bytes, header_size + level * 24);
-        try testing.expectEqual(0, offset % 12);
-        try testing.expect(offset < previous);
-        previous = offset;
-    }
-    // typeSize is a channel's bytes
-    try testing.expectEqual(1, int(u32, bytes, 16));
-}
-
-test "cubes, arrays, volumes and 1D lay out their parts" {
-    {
+    test "mips are stored smallest first, each aligned, and found again" {
         var file: std.Io.Writer.Allocating = .init(testing.allocator);
         defer file.deinit();
-        const s: Shape = .{ .format = .bc7_srgb, .width = 8, .height = 8, .levels = 2, .layers = 2, .cube = true, .alpha = .premultiplied };
+        // 3 byte texels, so levels sit 12 bytes apart
+        const s: Shape = .{ .format = .r8g8b8_unorm, .width = 5, .height = 3, .levels = 3 };
         var t = try roundTrip(s, .{}, &file);
         defer t.deinit();
-        // 12 faces of 4 blocks, then of 1
-        try testing.expectEqual(12 * 64, (try t.levelData(0)).len);
-        try testing.expectEqual(12 * 16, (try t.levelData(1)).len);
-        try testing.expectEqual(16, (try t.surface(11, 1)).len);
-        try testing.expectEqual((try t.levelData(1))[11 * 16 ..].ptr, (try t.surface(11, 1)).ptr);
-        try testing.expectError(error.OutOfRange, t.surface(12, 0));
+        const bytes = file.written();
+        var previous: u64 = std.math.maxInt(u64);
+        for (0..3) |level| {
+            const offset = int(u64, bytes, header_size + level * 24);
+            try testing.expectEqual(0, offset % 12);
+            try testing.expect(offset < previous);
+            previous = offset;
+        }
+        // typeSize is a channel's bytes
+        try testing.expectEqual(1, int(u32, bytes, 16));
     }
-    {
+
+    test "cubes, arrays, volumes and 1D lay out their parts" {
+        {
+            var file: std.Io.Writer.Allocating = .init(testing.allocator);
+            defer file.deinit();
+            const s: Shape = .{ .format = .bc7_srgb, .width = 8, .height = 8, .levels = 2, .layers = 2, .cube = true, .alpha = .premultiplied };
+            var t = try roundTrip(s, .{}, &file);
+            defer t.deinit();
+            // 12 faces of 4 blocks, then of 1
+            try testing.expectEqual(12 * 64, (try t.levelData(0)).len);
+            try testing.expectEqual(12 * 16, (try t.levelData(1)).len);
+            try testing.expectEqual(16, (try t.surface(11, 1)).len);
+            try testing.expectEqual((try t.levelData(1))[11 * 16 ..].ptr, (try t.surface(11, 1)).ptr);
+            try testing.expectError(error.OutOfRange, t.surface(12, 0));
+        }
+        {
+            var file: std.Io.Writer.Allocating = .init(testing.allocator);
+            defer file.deinit();
+            const s: Shape = .{ .format = .r16g16b16a16_sfloat, .width = 4, .height = 2, .depth = 4, .levels = 3, .dimension = .texture3d };
+            var t = try roundTrip(s, .{}, &file);
+            defer t.deinit();
+            try testing.expectEqual(4 * 2 * 4 * 8, (try t.levelData(0)).len);
+            try testing.expectEqual(2 * 1 * 2 * 8, (try t.levelData(1)).len);
+        }
+        {
+            var file: std.Io.Writer.Allocating = .init(testing.allocator);
+            defer file.deinit();
+            const s: Shape = .{ .format = .r8_unorm, .width = 16, .levels = 5, .dimension = .texture1d };
+            var t = try roundTrip(s, .{}, &file);
+            defer t.deinit();
+            // Height 0 marks 1D
+            try testing.expectEqual(0, int(u32, file.written(), 24));
+        }
+    }
+
+    test "item major textures are written level by level" {
+        const s: Shape = .{ .format = .r8_unorm, .width = 2, .height = 1, .levels = 2, .layers = 2 };
+        // Both levels of layer 0, then of layer 1
+        const by_item = [_]u8{ 0, 1, 2, 10, 11, 12 };
         var file: std.Io.Writer.Allocating = .init(testing.allocator);
         defer file.deinit();
-        const s: Shape = .{ .format = .r16g16b16a16_sfloat, .width = 4, .height = 2, .depth = 4, .levels = 3, .dimension = .texture3d };
-        var t = try roundTrip(s, .{}, &file);
+        try write(testing.allocator, &file.writer, try Texture.view(s, .item_major, &by_item), .{});
+        var t = try parse(testing.allocator, file.written(), .{});
         defer t.deinit();
-        try testing.expectEqual(4 * 2 * 4 * 8, (try t.levelData(0)).len);
-        try testing.expectEqual(2 * 1 * 2 * 8, (try t.levelData(1)).len);
+        try testing.expectEqualSlices(u8, &.{ 0, 1, 10, 11 }, try t.levelData(0));
+        try testing.expectEqualSlices(u8, &.{ 2, 12 }, try t.levelData(1));
     }
-    {
+
+    test "zlib levels read back" {
         var file: std.Io.Writer.Allocating = .init(testing.allocator);
         defer file.deinit();
-        const s: Shape = .{ .format = .r8_unorm, .width = 16, .levels = 5, .dimension = .texture1d };
-        var t = try roundTrip(s, .{}, &file);
+        const s: Shape = .{ .format = .astc_6x6_srgb, .width = 40, .height = 30, .levels = 6 };
+        var t = try roundTrip(s, .{ .supercompression = .zlib }, &file);
         defer t.deinit();
-        // Height 0 marks 1D
-        try testing.expectEqual(0, int(u32, file.written(), 24));
+        try testing.expect(t.allocator != null);
+        try testing.expectEqual(3, int(u32, file.written(), 44));
     }
-}
 
-test "item major textures are written level by level" {
-    const s: Shape = .{ .format = .r8_unorm, .width = 2, .height = 1, .levels = 2, .layers = 2 };
-    // Both levels of layer 0, then of layer 1
-    const by_item = [_]u8{ 0, 1, 2, 10, 11, 12 };
-    var file: std.Io.Writer.Allocating = .init(testing.allocator);
-    defer file.deinit();
-    try write(testing.allocator, &file.writer, try Texture.view(s, .item_major, &by_item), .{});
-    var t = try parse(testing.allocator, file.written(), .{});
-    defer t.deinit();
-    try testing.expectEqualSlices(u8, &.{ 0, 1, 10, 11 }, try t.levelData(0));
-    try testing.expectEqualSlices(u8, &.{ 2, 12 }, try t.levelData(1));
-}
-
-test "zlib levels read back" {
-    var file: std.Io.Writer.Allocating = .init(testing.allocator);
-    defer file.deinit();
-    const s: Shape = .{ .format = .astc_6x6_srgb, .width = 40, .height = 30, .levels = 6 };
-    var t = try roundTrip(s, .{ .supercompression = .zlib }, &file);
-    defer t.deinit();
-    try testing.expect(t.allocator != null);
-    try testing.expectEqual(3, int(u32, file.written(), 44));
-}
-
-test "zstd levels read back" {
-    // A 16 by 16 RGBA8 level as `roundTrip` fills it, compressed by python-zstandard
-    const frame = try @import("../testing.zig").readResource("files/level_16x16_rgba8.zst");
-    defer testing.allocator.free(frame);
-    var file: std.Io.Writer.Allocating = .init(testing.allocator);
-    defer file.deinit();
-    var plain = try roundTrip(.{ .format = .r8g8b8a8_unorm, .width = 16, .height = 16 }, .{}, &file);
-    defer plain.deinit();
-    // Swap the one level for the frame
-    const offset: usize = @intCast(int(u64, file.written(), header_size));
-    const bytes = try std.mem.concat(testing.allocator, u8, &.{ file.written()[0..offset], frame });
-    defer testing.allocator.free(bytes);
-    std.mem.writeInt(u32, bytes[44..48], 2, .little);
-    std.mem.writeInt(u64, bytes[header_size + 8 ..][0..8], frame.len, .little);
-    var t = try parse(testing.allocator, bytes, .{});
-    defer t.deinit();
-    try testing.expectEqualSlices(u8, try plain.levelData(0), try t.levelData(0));
-}
-
-test "descriptors match dfdutils" {
-    const cases = [_]struct { Format, []const u32 }{
-        .{ .r8g8b8a8_srgb, &.{ 92, 0, 2 | (88 << 16), 1 | (1 << 8) | (2 << 16), 0, 4, 0, 0x00070000, 0, 0, 255, 0x01070008, 0, 0, 255, 0x02070010, 0, 0, 255, 0x1F070018, 0, 0, 255 } },
-        .{ .b8g8r8_unorm, &.{ 76, 0, 2 | (72 << 16), 1 | (1 << 8) | (1 << 16), 0, 3, 0, 0x02070000, 0, 0, 255, 0x01070008, 0, 0, 255, 0x00070010, 0, 0, 255 } },
-        .{ .r16g16_sfloat, &.{ 60, 0, 2 | (56 << 16), 1 | (1 << 8) | (1 << 16), 0, 4, 0, 0xC00F0000, 0, 0xBF800000, 0x3F800000, 0xC10F0010, 0, 0xBF800000, 0x3F800000 } },
-        .{ .r8_snorm, &.{ 44, 0, 2 | (40 << 16), 1 | (1 << 8) | (1 << 16), 0, 1, 0, 0x40070000, 0, 0xFFFFFF81, 127 } },
-        .{ .r5g6b5_unorm, &.{ 76, 0, 2 | (72 << 16), 1 | (1 << 8) | (1 << 16), 0, 2, 0, 0x02040000, 0, 0, 31, 0x01050005, 0, 0, 63, 0x0004000B, 0, 0, 31 } },
-        .{ .e5b9g9r9_ufloat, &.{ 124, 0, 2 | (120 << 16), 1 | (1 << 8) | (1 << 16), 0, 4, 0, 0x00080000, 0, 0, 8448, 0x2004001B, 0, 15, 31, 0x01080009, 0, 0, 8448, 0x2104001B, 0, 15, 31, 0x02080012, 0, 0, 8448, 0x2204001B, 0, 15, 31 } },
-        .{ .bc3_srgb, &.{ 60, 0, 2 | (56 << 16), 130 | (1 << 8) | (2 << 16), 0x0303, 16, 0, 0x1F3F0000, 0, 0, 0xFFFFFFFF, 0x003F0040, 0, 0, 0xFFFFFFFF } },
-        .{ .eac_r11_snorm, &.{ 44, 0, 2 | (40 << 16), 161 | (1 << 8) | (1 << 16), 0x0303, 8, 0, 0x403F0000, 0, 0x80000000, 0x7FFFFFFF } },
-        .{ .astc_10x6_sfloat, &.{ 44, 0, 2 | (40 << 16), 162 | (1 << 8) | (1 << 16), 0x0509, 16, 0, 0xC07F0000, 0, 0xBF800000, 0x3F800000 } },
-    };
-    for (cases) |case| {
-        var out: std.Io.Writer.Allocating = .init(testing.allocator);
-        defer out.deinit();
-        try writeDfd(&out.writer, case[0], false);
-        try testing.expectEqualSlices(u8, std.mem.sliceAsBytes(case[1]), out.written());
+    test "zstd levels read back" {
+        // A 16 by 16 RGBA8 level as `roundTrip` fills it, compressed by python-zstandard
+        const frame = try @import("../testing.zig").readResource("files/level_16x16_rgba8.zst");
+        defer testing.allocator.free(frame);
+        var file: std.Io.Writer.Allocating = .init(testing.allocator);
+        defer file.deinit();
+        var plain = try roundTrip(.{ .format = .r8g8b8a8_unorm, .width = 16, .height = 16 }, .{}, &file);
+        defer plain.deinit();
+        // Swap the one level for the frame
+        const offset: usize = @intCast(int(u64, file.written(), header_size));
+        const bytes = try std.mem.concat(testing.allocator, u8, &.{ file.written()[0..offset], frame });
+        defer testing.allocator.free(bytes);
+        std.mem.writeInt(u32, bytes[44..48], 2, .little);
+        std.mem.writeInt(u64, bytes[header_size + 8 ..][0..8], frame.len, .little);
+        var t = try parse(testing.allocator, bytes, .{});
+        defer t.deinit();
+        try testing.expectEqualSlices(u8, try plain.levelData(0), try t.levelData(0));
     }
-}
 
-test "files that aren't whole, aren't KTX2 or hold Basis are refused" {
-    var file: std.Io.Writer.Allocating = .init(testing.allocator);
-    defer file.deinit();
-    var t = try roundTrip(.{ .format = .bc1_rgb_unorm, .width = 8, .height = 8, .levels = 2 }, .{}, &file);
-    t.deinit();
-    const bytes = file.written();
-    // The data's last, so any cut short of it is noticed
-    for (0..bytes.len) |len| {
-        if (parse(testing.allocator, bytes[0..len], .{})) |cut| {
-            var c = cut;
-            c.deinit();
-            return error.TestUnexpectedResult;
-        } else |_| {}
+    test "descriptors match dfdutils" {
+        const cases = [_]struct { Format, []const u32 }{
+            .{ .r8g8b8a8_srgb, &.{ 92, 0, 2 | (88 << 16), 1 | (1 << 8) | (2 << 16), 0, 4, 0, 0x00070000, 0, 0, 255, 0x01070008, 0, 0, 255, 0x02070010, 0, 0, 255, 0x1F070018, 0, 0, 255 } },
+            .{ .b8g8r8_unorm, &.{ 76, 0, 2 | (72 << 16), 1 | (1 << 8) | (1 << 16), 0, 3, 0, 0x02070000, 0, 0, 255, 0x01070008, 0, 0, 255, 0x00070010, 0, 0, 255 } },
+            .{ .r16g16_sfloat, &.{ 60, 0, 2 | (56 << 16), 1 | (1 << 8) | (1 << 16), 0, 4, 0, 0xC00F0000, 0, 0xBF800000, 0x3F800000, 0xC10F0010, 0, 0xBF800000, 0x3F800000 } },
+            .{ .r8_snorm, &.{ 44, 0, 2 | (40 << 16), 1 | (1 << 8) | (1 << 16), 0, 1, 0, 0x40070000, 0, 0xFFFFFF81, 127 } },
+            .{ .r5g6b5_unorm, &.{ 76, 0, 2 | (72 << 16), 1 | (1 << 8) | (1 << 16), 0, 2, 0, 0x02040000, 0, 0, 31, 0x01050005, 0, 0, 63, 0x0004000B, 0, 0, 31 } },
+            .{ .e5b9g9r9_ufloat, &.{ 124, 0, 2 | (120 << 16), 1 | (1 << 8) | (1 << 16), 0, 4, 0, 0x00080000, 0, 0, 8448, 0x2004001B, 0, 15, 31, 0x01080009, 0, 0, 8448, 0x2104001B, 0, 15, 31, 0x02080012, 0, 0, 8448, 0x2204001B, 0, 15, 31 } },
+            .{ .bc3_srgb, &.{ 60, 0, 2 | (56 << 16), 130 | (1 << 8) | (2 << 16), 0x0303, 16, 0, 0x1F3F0000, 0, 0, 0xFFFFFFFF, 0x003F0040, 0, 0, 0xFFFFFFFF } },
+            .{ .eac_r11_snorm, &.{ 44, 0, 2 | (40 << 16), 161 | (1 << 8) | (1 << 16), 0x0303, 8, 0, 0x403F0000, 0, 0x80000000, 0x7FFFFFFF } },
+            .{ .astc_10x6_sfloat, &.{ 44, 0, 2 | (40 << 16), 162 | (1 << 8) | (1 << 16), 0x0509, 16, 0, 0xC07F0000, 0, 0xBF800000, 0x3F800000 } },
+        };
+        for (cases) |case| {
+            var out: std.Io.Writer.Allocating = .init(testing.allocator);
+            defer out.deinit();
+            try writeDfd(&out.writer, case[0], false);
+            try testing.expectEqualSlices(u8, std.mem.sliceAsBytes(case[1]), out.written());
+        }
     }
-    const wrong = try testing.allocator.dupe(u8, bytes);
-    defer testing.allocator.free(wrong);
-    wrong[1] = 'X';
-    try testing.expectError(error.InvalidImage, parse(testing.allocator, wrong, .{}));
-    wrong[1] = 'K';
-    std.mem.writeInt(u32, wrong[44..48], 1, .little);
-    try testing.expectError(error.UnsupportedFormat, parse(testing.allocator, wrong, .{}));
-    std.mem.writeInt(u32, wrong[44..48], 0, .little);
-    std.mem.writeInt(u32, wrong[12..16], 0, .little);
-    try testing.expectError(error.UnsupportedFormat, parse(testing.allocator, wrong, .{}));
-}
 
-test "formats a descriptor can't say aren't written" {
-    var file: std.Io.Writer.Allocating = .init(testing.allocator);
-    defer file.deinit();
-    const data: [4]u8 = @splat(0);
-    inline for (.{ Format.r32_uint, Format.d32_sfloat, Format.b8g8r8x8_unorm }) |f| {
-        try testing.expectError(error.UnsupportedFormat, write(testing.allocator, &file.writer, try Texture.view(.{ .format = f, .width = 1 }, .level_major, &data), .{}));
+    test "files that aren't whole, aren't KTX2 or hold Basis are refused" {
+        var file: std.Io.Writer.Allocating = .init(testing.allocator);
+        defer file.deinit();
+        var t = try roundTrip(.{ .format = .bc1_rgb_unorm, .width = 8, .height = 8, .levels = 2 }, .{}, &file);
+        t.deinit();
+        const bytes = file.written();
+        // The data's last, so any cut short of it is noticed
+        for (0..bytes.len) |len| {
+            if (parse(testing.allocator, bytes[0..len], .{})) |cut| {
+                var c = cut;
+                c.deinit();
+                return error.TestUnexpectedResult;
+            } else |_| {}
+        }
+        const wrong = try testing.allocator.dupe(u8, bytes);
+        defer testing.allocator.free(wrong);
+        wrong[1] = 'X';
+        try testing.expectError(error.InvalidImage, parse(testing.allocator, wrong, .{}));
+        wrong[1] = 'K';
+        std.mem.writeInt(u32, wrong[44..48], 1, .little);
+        try testing.expectError(error.UnsupportedFormat, parse(testing.allocator, wrong, .{}));
+        std.mem.writeInt(u32, wrong[44..48], 0, .little);
+        std.mem.writeInt(u32, wrong[12..16], 0, .little);
+        try testing.expectError(error.UnsupportedFormat, parse(testing.allocator, wrong, .{}));
     }
+
+    test "formats a descriptor can't say aren't written" {
+        var file: std.Io.Writer.Allocating = .init(testing.allocator);
+        defer file.deinit();
+        const data: [4]u8 = @splat(0);
+        inline for (.{ Format.r32_uint, Format.d32_sfloat, Format.b8g8r8x8_unorm }) |f| {
+            try testing.expectError(error.UnsupportedFormat, write(testing.allocator, &file.writer, try Texture.view(.{ .format = f, .width = 1 }, .level_major, &data), .{}));
+        }
+    }
+};
+
+test {
+    _ = tests;
 }

@@ -314,116 +314,122 @@ fn neighbours(dims: Dimensions, at: usize, out: *[26]usize) []usize {
     return out[0..n];
 }
 
-const testing = std.testing;
-const pixel_formats = @import("../pixel_formats.zig");
+const tests = struct {
+    const testing = std.testing;
+    const pixel_formats = @import("../pixel_formats.zig");
 
-test "levels halve down to one texel, odd sizes too" {
-    try testing.expectEqual(10, count(.{ .width = 512, .height = 300 }));
-    try testing.expectEqual(Dimensions{ .width = 1, .height = 37 }, dimensionsOf(.{ .width = 5, .height = 300 }, 3));
+    test "levels halve down to one texel, odd sizes too" {
+        try testing.expectEqual(10, count(.{ .width = 512, .height = 300 }));
+        try testing.expectEqual(Dimensions{ .width = 1, .height = 37 }, dimensionsOf(.{ .width = 5, .height = 300 }, 3));
 
-    // 3 wide to 1: each a third
-    const image = try RawImageData(RGBA32F).init(testing.allocator, .{ .width = 3, .height = 1 });
-    defer image.deinit();
-    image.data[0] = .{ .r = 1 };
-    image.data[1] = .{ .r = 0.5 };
-    image.data[2] = .{ .r = 0 };
-    const chain = try generate(testing.allocator, RGBA32F, image, .{});
-    defer chain.deinit();
-    try testing.expectEqual(1, chain.levels.len);
-    try testing.expectApproxEqAbs(0.5, chain.levels[0].data[0].r, 1e-6);
-}
+        // 3 wide to 1: each a third
+        const image = try RawImageData(RGBA32F).init(testing.allocator, .{ .width = 3, .height = 1 });
+        defer image.deinit();
+        image.data[0] = .{ .r = 1 };
+        image.data[1] = .{ .r = 0.5 };
+        image.data[2] = .{ .r = 0 };
+        const chain = try generate(testing.allocator, RGBA32F, image, .{});
+        defer chain.deinit();
+        try testing.expectEqual(1, chain.levels.len);
+        try testing.expectApproxEqAbs(0.5, chain.levels[0].data[0].r, 1e-6);
+    }
 
-test "sRGB averages in linear light, and clear texels neither darken nor stay black" {
-    const image = try RawImageData(pixel_formats.RGBA8U).init(testing.allocator, .{ .width = 4, .height = 4 });
-    defer image.deinit();
-    // Left half white, right half clear black
-    for (image.data, 0..) |*t, i| t.* = if (i % 4 < 2) .{ .r = 255, .g = 255, .b = 255, .a = 255 } else .{ .a = 0 };
-    const chain = try generate(testing.allocator, pixel_formats.RGBA8U, image, .{ .srgb = true });
-    defer chain.deinit();
-    try testing.expectEqual(2, chain.levels.len);
-    const half = chain.levels[0];
-    // Still white where visible, and white where clear, so filtering it doesn't darken
-    try testing.expectEqual(pixel_formats.RGBA8U{ .r = 255, .g = 255, .b = 255, .a = 255 }, half.data[0]);
-    try testing.expectEqual(pixel_formats.RGBA8U{ .r = 255, .g = 255, .b = 255, .a = 0 }, half.data[1]);
-    // Half covered at 1 x 1
-    try testing.expectEqual(128, chain.levels[1].data[0].a);
+    test "sRGB averages in linear light, and clear texels neither darken nor stay black" {
+        const image = try RawImageData(pixel_formats.RGBA8U).init(testing.allocator, .{ .width = 4, .height = 4 });
+        defer image.deinit();
+        // Left half white, right half clear black
+        for (image.data, 0..) |*t, i| t.* = if (i % 4 < 2) .{ .r = 255, .g = 255, .b = 255, .a = 255 } else .{ .a = 0 };
+        const chain = try generate(testing.allocator, pixel_formats.RGBA8U, image, .{ .srgb = true });
+        defer chain.deinit();
+        try testing.expectEqual(2, chain.levels.len);
+        const half = chain.levels[0];
+        // Still white where visible, and white where clear, so filtering it doesn't darken
+        try testing.expectEqual(pixel_formats.RGBA8U{ .r = 255, .g = 255, .b = 255, .a = 255 }, half.data[0]);
+        try testing.expectEqual(pixel_formats.RGBA8U{ .r = 255, .g = 255, .b = 255, .a = 0 }, half.data[1]);
+        // Half covered at 1 x 1
+        try testing.expectEqual(128, chain.levels[1].data[0].a);
 
-    // Opaque black and white average to sRGB 188, not 128
-    const grey = try RawImageData(pixel_formats.RGBA8U).init(testing.allocator, .{ .width = 2, .height = 1 });
-    defer grey.deinit();
-    grey.data[0] = .{ .a = 255 };
-    grey.data[1] = .{ .r = 255, .g = 255, .b = 255, .a = 255 };
-    const g = try generate(testing.allocator, pixel_formats.RGBA8U, grey, .{ .srgb = true });
-    defer g.deinit();
-    try testing.expectEqual(188, g.levels[0].data[0].r);
-}
+        // Opaque black and white average to sRGB 188, not 128
+        const grey = try RawImageData(pixel_formats.RGBA8U).init(testing.allocator, .{ .width = 2, .height = 1 });
+        defer grey.deinit();
+        grey.data[0] = .{ .a = 255 };
+        grey.data[1] = .{ .r = 255, .g = 255, .b = 255, .a = 255 };
+        const g = try generate(testing.allocator, pixel_formats.RGBA8U, grey, .{ .srgb = true });
+        defer g.deinit();
+        try testing.expectEqual(188, g.levels[0].data[0].r);
+    }
 
-test "volumes halve in depth too, averaging slices" {
-    try testing.expectEqual(4, count(.{ .width = 2, .height = 2, .depth = 8 }));
-    try testing.expectEqual(Dimensions{ .width = 1, .height = 1, .depth = 2 }, dimensionsOf(.{ .width = 2, .height = 2, .depth = 8 }, 2));
+    test "volumes halve in depth too, averaging slices" {
+        try testing.expectEqual(4, count(.{ .width = 2, .height = 2, .depth = 8 }));
+        try testing.expectEqual(Dimensions{ .width = 1, .height = 1, .depth = 2 }, dimensionsOf(.{ .width = 2, .height = 2, .depth = 8 }, 2));
 
-    // 1 x 1 x 4: slices 0, 1, 0, 1 average to a half, then stay there
-    const image = try RawImageData(RGBA32F).init(testing.allocator, .{ .width = 1, .height = 1, .depth = 4 });
-    defer image.deinit();
-    for (image.data, 0..) |*t, z| t.* = .{ .r = @floatFromInt(z % 2) };
-    const chain = try generate(testing.allocator, RGBA32F, image, .{});
-    defer chain.deinit();
-    try testing.expectEqual(2, chain.levels.len);
-    try testing.expectEqual(2, chain.levels[0].dimensions.depth);
-    for (chain.levels[0].data) |t| try testing.expectApproxEqAbs(0.5, t.r, 1e-6);
-    try testing.expectApproxEqAbs(0.5, chain.levels[1].data[0].r, 1e-6);
-}
+        // 1 x 1 x 4: slices 0, 1, 0, 1 average to a half, then stay there
+        const image = try RawImageData(RGBA32F).init(testing.allocator, .{ .width = 1, .height = 1, .depth = 4 });
+        defer image.deinit();
+        for (image.data, 0..) |*t, z| t.* = .{ .r = @floatFromInt(z % 2) };
+        const chain = try generate(testing.allocator, RGBA32F, image, .{});
+        defer chain.deinit();
+        try testing.expectEqual(2, chain.levels.len);
+        try testing.expectEqual(2, chain.levels[0].dimensions.depth);
+        for (chain.levels[0].data) |t| try testing.expectApproxEqAbs(0.5, t.r, 1e-6);
+        try testing.expectApproxEqAbs(0.5, chain.levels[1].data[0].r, 1e-6);
+    }
 
-test "cutout alpha keeps its coverage down the chain" {
-    // A 4 x 4 checker of alpha 1 and 0: half covered at a cutoff of 0.6, none once averaged
-    const image = try RawImageData(RGBA32F).init(testing.allocator, .{ .width = 4, .height = 4 });
-    defer image.deinit();
-    for (image.data, 0..) |*t, i| t.* = .{ .r = 1, .a = if ((i + i / 4) % 2 == 0) 1 else 0 };
-    const plain = try generate(testing.allocator, RGBA32F, image, .{});
-    defer plain.deinit();
-    try testing.expectEqual(0, coverage(plain.levels[0].data, 0.6, 1));
+    test "cutout alpha keeps its coverage down the chain" {
+        // A 4 x 4 checker of alpha 1 and 0: half covered at a cutoff of 0.6, none once averaged
+        const image = try RawImageData(RGBA32F).init(testing.allocator, .{ .width = 4, .height = 4 });
+        defer image.deinit();
+        for (image.data, 0..) |*t, i| t.* = .{ .r = 1, .a = if ((i + i / 4) % 2 == 0) 1 else 0 };
+        const plain = try generate(testing.allocator, RGBA32F, image, .{});
+        defer plain.deinit();
+        try testing.expectEqual(0, coverage(plain.levels[0].data, 0.6, 1));
 
-    const kept = try generate(testing.allocator, RGBA32F, image, .{ .alpha_cutoff = 0.6 });
-    defer kept.deinit();
-    for (kept.levels) |l| try testing.expect(coverage(l.data, 0.6, 1) >= 0.5);
-}
+        const kept = try generate(testing.allocator, RGBA32F, image, .{ .alpha_cutoff = 0.6 });
+        defer kept.deinit();
+        for (kept.levels) |l| try testing.expect(coverage(l.data, 0.6, 1) >= 0.5);
+    }
 
-test "normals come out unit length, from XYZ or rebuilt from XY" {
-    // Two normals 90 degrees apart average to one halfway, not a shorter vector
-    const image = try RawImageData(RGBA32F).init(testing.allocator, .{ .width = 2, .height = 1 });
-    defer image.deinit();
-    image.data[0] = .{ .r = 1, .g = 0.5, .b = 0.5, .a = 1 };
-    image.data[1] = .{ .r = 0.5, .g = 0.5, .b = 1, .a = 1 };
-    const chain = try generate(testing.allocator, RGBA32F, image, .{ .normals = .xyz });
-    defer chain.deinit();
-    const n = chain.levels[0].data[0];
-    try testing.expectApproxEqAbs(0.5 + 0.5 * std.math.sqrt1_2, n.r, 1e-5);
-    try testing.expectApproxEqAbs(0.5 + 0.5 * std.math.sqrt1_2, n.b, 1e-5);
+    test "normals come out unit length, from XYZ or rebuilt from XY" {
+        // Two normals 90 degrees apart average to one halfway, not a shorter vector
+        const image = try RawImageData(RGBA32F).init(testing.allocator, .{ .width = 2, .height = 1 });
+        defer image.deinit();
+        image.data[0] = .{ .r = 1, .g = 0.5, .b = 0.5, .a = 1 };
+        image.data[1] = .{ .r = 0.5, .g = 0.5, .b = 1, .a = 1 };
+        const chain = try generate(testing.allocator, RGBA32F, image, .{ .normals = .xyz });
+        defer chain.deinit();
+        const n = chain.levels[0].data[0];
+        try testing.expectApproxEqAbs(0.5 + 0.5 * std.math.sqrt1_2, n.r, 1e-5);
+        try testing.expectApproxEqAbs(0.5 + 0.5 * std.math.sqrt1_2, n.b, 1e-5);
 
-    // Signed XY, as from BC5: Z comes back in blue
-    image.data[0] = .{ .r = 1, .g = 0, .a = 1 };
-    image.data[1] = .{ .r = 0, .g = 0, .a = 1 };
-    const xy = try generate(testing.allocator, RGBA32F, image, .{ .normals = .xy, .snorm = true });
-    defer xy.deinit();
-    const v = xy.levels[0].data[0];
-    try testing.expectApproxEqAbs(std.math.sqrt1_2, v.r, 1e-5);
-    try testing.expectApproxEqAbs(std.math.sqrt1_2, v.b, 1e-5);
-}
+        // Signed XY, as from BC5: Z comes back in blue
+        image.data[0] = .{ .r = 1, .g = 0, .a = 1 };
+        image.data[1] = .{ .r = 0, .g = 0, .a = 1 };
+        const xy = try generate(testing.allocator, RGBA32F, image, .{ .normals = .xy, .snorm = true });
+        defer xy.deinit();
+        const v = xy.levels[0].data[0];
+        try testing.expectApproxEqAbs(std.math.sqrt1_2, v.r, 1e-5);
+        try testing.expectApproxEqAbs(std.math.sqrt1_2, v.b, 1e-5);
+    }
 
-test "bleed fills as far as asked, from alpha or a key colour" {
-    // A red texel at the left of a row of 6, the rest clear
-    const image = try RawImageData(RGBA32F).init(testing.allocator, .{ .width = 6, .height = 1 });
-    defer image.deinit();
-    for (image.data, 0..) |*t, i| t.* = if (i == 0) .{ .r = 1, .a = 1 } else .{ .b = 1, .a = 0 };
-    try bleed(testing.allocator, RGBA32F, image, .{ .margin = 2 });
-    try testing.expectEqual(RGBA32F{ .r = 1, .a = 0 }, image.data[2]);
-    try testing.expectEqual(RGBA32F{ .b = 1, .a = 0 }, image.data[3]);
-    try bleed(testing.allocator, RGBA32F, image, .{ .margin = null });
-    for (image.data) |t| try testing.expectEqual(1, t.r);
+    test "bleed fills as far as asked, from alpha or a key colour" {
+        // A red texel at the left of a row of 6, the rest clear
+        const image = try RawImageData(RGBA32F).init(testing.allocator, .{ .width = 6, .height = 1 });
+        defer image.deinit();
+        for (image.data, 0..) |*t, i| t.* = if (i == 0) .{ .r = 1, .a = 1 } else .{ .b = 1, .a = 0 };
+        try bleed(testing.allocator, RGBA32F, image, .{ .margin = 2 });
+        try testing.expectEqual(RGBA32F{ .r = 1, .a = 0 }, image.data[2]);
+        try testing.expectEqual(RGBA32F{ .b = 1, .a = 0 }, image.data[3]);
+        try bleed(testing.allocator, RGBA32F, image, .{ .margin = null });
+        for (image.data) |t| try testing.expectEqual(1, t.r);
 
-    // Black is empty and alpha's ignored: green spreads one ring over it
-    for (image.data, 0..) |*t, i| t.* = if (i == 5) .{ .g = 1, .a = 1 } else .{ .a = 1 };
-    try bleed(testing.allocator, RGBA32F, image, .{ .margin = 1, .key = .{} });
-    try testing.expectEqual(RGBA32F{ .g = 1, .a = 1 }, image.data[4]);
-    try testing.expectEqual(RGBA32F{ .a = 1 }, image.data[3]);
+        // Black is empty and alpha's ignored: green spreads one ring over it
+        for (image.data, 0..) |*t, i| t.* = if (i == 5) .{ .g = 1, .a = 1 } else .{ .a = 1 };
+        try bleed(testing.allocator, RGBA32F, image, .{ .margin = 1, .key = .{} });
+        try testing.expectEqual(RGBA32F{ .g = 1, .a = 1 }, image.data[4]);
+        try testing.expectEqual(RGBA32F{ .a = 1 }, image.data[3]);
+    }
+};
+
+test {
+    _ = tests;
 }

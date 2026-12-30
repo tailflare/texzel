@@ -20,11 +20,17 @@ pub inline fn read(self: *BitReader, comptime T: type, count: u8) T {
     return @bitCast(value);
 }
 
-test read {
-    var reader = init(&[_]u8{ 0b1011_0101, 0xFF } ++ @as([14]u8, @splat(0)));
-    try std.testing.expectEqual(@as(u32, 0b101), reader.read(u32, 3));
-    try std.testing.expectEqual(@as(u1, 0), reader.read(u1, 1));
-    try std.testing.expectEqual(@as(u32, 0), reader.read(u32, 0));
-    try std.testing.expectEqual(@as(u8, 0xFB), reader.read(u8, 8));
-    try std.testing.expectEqual(@as(i4, -1), reader.read(i4, 4));
+const tests = struct {
+    test read {
+        var reader = init(&[_]u8{ 0b1011_0101, 0xFF } ++ @as([14]u8, @splat(0)));
+        try std.testing.expectEqual(@as(u32, 0b101), reader.read(u32, 3));
+        try std.testing.expectEqual(@as(u1, 0), reader.read(u1, 1));
+        try std.testing.expectEqual(@as(u32, 0), reader.read(u32, 0));
+        try std.testing.expectEqual(@as(u8, 0xFB), reader.read(u8, 8));
+        try std.testing.expectEqual(@as(i4, -1), reader.read(i4, 4));
+    }
+};
+
+test {
+    _ = tests;
 }

@@ -96,45 +96,51 @@ fn cubic(allocator: Allocator, taps: *std.ArrayList(Tap), i: usize, from: u32, t
     }
 }
 
-const testing = std.testing;
-const RGBA8U = @import("../pixel_formats.zig").RGBA8U;
+const tests = struct {
+    const testing = std.testing;
+    const RGBA8U = @import("../pixel_formats.zig").RGBA8U;
 
-test "a flat colour stays as it is at any size" {
-    const image = try RawImageData(RGBA8U).init(testing.allocator, .{ .width = 5, .height = 3 });
-    defer image.deinit();
-    @memset(image.data, .{ .r = 200, .g = 10, .b = 90, .a = 130 });
-    for ([_]Dimensions{ .{ .width = 1, .height = 1 }, .{ .width = 13, .height = 2 }, .{ .width = 5, .height = 3 }, .{ .width = 2, .height = 17, .depth = 2 } }) |dims| {
-        const out = try resize(testing.allocator, RGBA8U, image, dims, .{ .srgb = true });
+    test "a flat colour stays as it is at any size" {
+        const image = try RawImageData(RGBA8U).init(testing.allocator, .{ .width = 5, .height = 3 });
+        defer image.deinit();
+        @memset(image.data, .{ .r = 200, .g = 10, .b = 90, .a = 130 });
+        for ([_]Dimensions{ .{ .width = 1, .height = 1 }, .{ .width = 13, .height = 2 }, .{ .width = 5, .height = 3 }, .{ .width = 2, .height = 17, .depth = 2 } }) |dims| {
+            const out = try resize(testing.allocator, RGBA8U, image, dims, .{ .srgb = true });
+            defer out.deinit();
+            try testing.expectEqual(dims, out.dimensions);
+            for (out.data) |t| try testing.expectEqual(image.data[0], t);
+        }
+    }
+
+    test "half the size is the first mip" {
+        const image = try RawImageData(RGBA8U).init(testing.allocator, .{ .width = 8, .height = 6 });
+        defer image.deinit();
+        for (image.data, 0..) |*t, i| t.* = .{ .r = @truncate(i * 37), .g = @truncate(i * 11), .b = @truncate(i * 5), .a = if (i % 3 == 0) 0 else 255 };
+        const chain = try mips.generate(testing.allocator, RGBA8U, image, .{ .srgb = true, .max_levels = 1 });
+        defer chain.deinit();
+        const out = try resize(testing.allocator, RGBA8U, image, .{ .width = 4, .height = 3 }, .{ .srgb = true });
         defer out.deinit();
-        try testing.expectEqual(dims, out.dimensions);
-        for (out.data) |t| try testing.expectEqual(image.data[0], t);
+        for (chain.levels[0].data, out.data) |a, b| inline for (.{ "r", "g", "b", "a" }) |c| {
+            try testing.expect(@abs(@as(i16, @field(a, c)) - @field(b, c)) <= 1);
+        };
     }
-}
 
-test "half the size is the first mip" {
-    const image = try RawImageData(RGBA8U).init(testing.allocator, .{ .width = 8, .height = 6 });
-    defer image.deinit();
-    for (image.data, 0..) |*t, i| t.* = .{ .r = @truncate(i * 37), .g = @truncate(i * 11), .b = @truncate(i * 5), .a = if (i % 3 == 0) 0 else 255 };
-    const chain = try mips.generate(testing.allocator, RGBA8U, image, .{ .srgb = true, .max_levels = 1 });
-    defer chain.deinit();
-    const out = try resize(testing.allocator, RGBA8U, image, .{ .width = 4, .height = 3 }, .{ .srgb = true });
-    defer out.deinit();
-    for (chain.levels[0].data, out.data) |a, b| inline for (.{ "r", "g", "b", "a" }) |c| {
-        try testing.expect(@abs(@as(i16, @field(a, c)) - @field(b, c)) <= 1);
-    };
-}
-
-test "larger is smooth, keeps to the range there was, and doesn't darken at clear edges" {
-    const image = try RawImageData(RGBA32F).init(testing.allocator, .{ .width = 4, .height = 1 });
-    defer image.deinit();
-    for (image.data, 0..) |*t, i| t.* = if (i < 2) .{ .r = 1, .a = 1 } else .{ .a = 0 };
-    const out = try resize(testing.allocator, RGBA32F, image, .{ .width = 16, .height = 1 }, .{});
-    defer out.deinit();
-    var before: f32 = 1;
-    for (out.data, 0..) |t, i| {
-        try testing.expect(t.a >= 0 and t.a <= before);
-        before = t.a;
-        if (i < 11) try testing.expectApproxEqAbs(1, t.r, 1e-5);
+    test "larger is smooth, keeps to the range there was, and doesn't darken at clear edges" {
+        const image = try RawImageData(RGBA32F).init(testing.allocator, .{ .width = 4, .height = 1 });
+        defer image.deinit();
+        for (image.data, 0..) |*t, i| t.* = if (i < 2) .{ .r = 1, .a = 1 } else .{ .a = 0 };
+        const out = try resize(testing.allocator, RGBA32F, image, .{ .width = 16, .height = 1 }, .{});
+        defer out.deinit();
+        var before: f32 = 1;
+        for (out.data, 0..) |t, i| {
+            try testing.expect(t.a >= 0 and t.a <= before);
+            before = t.a;
+            if (i < 11) try testing.expectApproxEqAbs(1, t.r, 1e-5);
+        }
+        try testing.expect(out.data[7].a > 0.5 and out.data[8].a < 0.5);
     }
-    try testing.expect(out.data[7].a > 0.5 and out.data[8].a < 0.5);
+};
+
+test {
+    _ = tests;
 }

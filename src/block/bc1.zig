@@ -3,7 +3,6 @@ const std = @import("std");
 const conversion = @import("../core/conversion.zig");
 const helpers = @import("helpers.zig");
 const RGBA8U = @import("../pixel_formats.zig").RGBA8U;
-const testing = @import("../testing.zig");
 
 pub const BC1Block = extern struct {
     pub const TexelFormat = RGBA8U;
@@ -371,41 +370,49 @@ pub const BC1Block = extern struct {
     }
 };
 
-test "bc1 decode" {
-    try testing.expectDecodeHash(.bc1, RGBA8U, "ziggy.bc1", .{ .width = 512, .height = 512 }, .{}, 0x2FF343FE);
-    try testing.expectDecodeHash(.bc1, RGBA8U, "zero.bc1", .{ .width = 500, .height = 501 }, .{}, 0xC47FF2F7);
-    try testing.expectDecodeHash(.bc1, RGBA8U, "ziggy.bc1a", .{ .width = 512, .height = 512 }, .{}, 0x27616E8F);
-    try testing.expectDecodeHash(.bc1, RGBA8U, "ziggy.bc1n", .{ .width = 512, .height = 512 }, .{}, 0x19A7018B);
-}
+const tests = struct {
+    const testing = @import("../testing.zig");
 
-test "bc1 encode" {
-    try testing.expectEncodeHash(.bc1, RGBA8U, "ziggy.rgba", .{ .width = 512, .height = 512 }, .{}, 0x8D4A1849);
-    try testing.expectEncodeHash(.bc1, RGBA8U, "zero.rgba", .{ .width = 500, .height = 501 }, .{}, 0x1956C2F4);
-    try testing.expectRoundTripPsnr(.bc1, RGBA8U, "night.rgba", .{ .width = 1024, .height = 512 }, 40.5);
-}
+    test "bc1 decode" {
+        try testing.expectDecodeHash(.bc1, RGBA8U, "ziggy.bc1", .{ .width = 512, .height = 512 }, .{}, 0x2FF343FE);
+        try testing.expectDecodeHash(.bc1, RGBA8U, "zero.bc1", .{ .width = 500, .height = 501 }, .{}, 0xC47FF2F7);
+        try testing.expectDecodeHash(.bc1, RGBA8U, "ziggy.bc1a", .{ .width = 512, .height = 512 }, .{}, 0x27616E8F);
+        try testing.expectDecodeHash(.bc1, RGBA8U, "ziggy.bc1n", .{ .width = 512, .height = 512 }, .{}, 0x19A7018B);
+    }
 
-test "bc1 single colors round trip closely" {
-    // Every grey level through four color mode, the tables should land within 1 of each
-    for (0..256) |v| {
-        const texel: RGBA8U = .{ .r = @intCast(v), .g = @intCast(v), .b = @intCast(v) };
-        const block = BC1Block.encodeBlock(@splat(texel), .{ .allow_alpha = false });
-        for (block.decodeColors(true)) |d| {
-            for ([_]u8{ d.r, d.g, d.b }) |c| try std.testing.expect(@abs(@as(i32, c) - @as(i32, @intCast(v))) <= 1);
+    test "bc1 encode" {
+        try testing.expectEncodeHash(.bc1, RGBA8U, "ziggy.rgba", .{ .width = 512, .height = 512 }, .{}, 0x8D4A1849);
+        try testing.expectEncodeHash(.bc1, RGBA8U, "zero.rgba", .{ .width = 500, .height = 501 }, .{}, 0x1956C2F4);
+        try testing.expectRoundTripPsnr(.bc1, RGBA8U, "night.rgba", .{ .width = 1024, .height = 512 }, 40.5);
+    }
+
+    test "bc1 single colors round trip closely" {
+        // Every grey level through four color mode, the tables should land within 1 of each
+        for (0..256) |v| {
+            const texel: RGBA8U = .{ .r = @intCast(v), .g = @intCast(v), .b = @intCast(v) };
+            const block = BC1Block.encodeBlock(@splat(texel), .{ .allow_alpha = false });
+            for (block.decodeColors(true)) |d| {
+                for ([_]u8{ d.r, d.g, d.b }) |c| try std.testing.expect(@abs(@as(i32, c) - @as(i32, @intCast(v))) <= 1);
+            }
         }
     }
-}
 
-test "bc1 encoder palette matches the decoder" {
-    var prng: std.Random.DefaultPrng = .init(1);
-    const random = prng.random();
-    for (0..4096) |_| {
-        const a: BC1Block.Color = @bitCast(random.int(u16));
-        const b: BC1Block.Color = @bitCast(random.int(u16));
-        for ([_]bool{ false, true }) |four| {
-            const slow = BC1Block.palette(a, b, four);
-            const fast = BC1Block.fastPalette(a, b, four);
-            for (slow[0..3], fast[0..3]) |s, f| try std.testing.expectEqual([3]i32{ s.r, s.g, s.b }, f);
-            if (four) try std.testing.expectEqual([3]i32{ slow[3].r, slow[3].g, slow[3].b }, fast[3]);
+    test "bc1 encoder palette matches the decoder" {
+        var prng: std.Random.DefaultPrng = .init(1);
+        const random = prng.random();
+        for (0..4096) |_| {
+            const a: BC1Block.Color = @bitCast(random.int(u16));
+            const b: BC1Block.Color = @bitCast(random.int(u16));
+            for ([_]bool{ false, true }) |four| {
+                const slow = BC1Block.palette(a, b, four);
+                const fast = BC1Block.fastPalette(a, b, four);
+                for (slow[0..3], fast[0..3]) |s, f| try std.testing.expectEqual([3]i32{ s.r, s.g, s.b }, f);
+                if (four) try std.testing.expectEqual([3]i32{ slow[3].r, slow[3].g, slow[3].b }, fast[3]);
+            }
         }
     }
+};
+
+test {
+    _ = tests;
 }

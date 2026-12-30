@@ -416,197 +416,203 @@ fn writeChunk(w: *std.Io.Writer, kind: *const [4]u8, data: []const u8) std.Io.Wr
     try w.writeInt(u32, crc.final(), .big);
 }
 
-const testing = std.testing;
+const tests = struct {
+    const testing = std.testing;
 
-test "every kind of image reads back as it was written" {
-    var pixels: [7 * 5]RGBA8U = undefined;
-    for (&pixels, 0..) |*p, i| {
-        const v: u8 = @intCast(i * 7);
-        p.* = .{ .r = v, .g = v +% 40, .b = 255 - v, .a = if (i % 3 == 0) 128 else 255 };
+    test "every kind of image reads back as it was written" {
+        var pixels: [7 * 5]RGBA8U = undefined;
+        for (&pixels, 0..) |*p, i| {
+            const v: u8 = @intCast(i * 7);
+            p.* = .{ .r = v, .g = v +% 40, .b = 255 - v, .a = if (i % 3 == 0) 128 else 255 };
+        }
+        const kinds = [_]struct { ColorType, *const fn (RGBA8U) RGBA8U }{
+            .{ .rgba, struct {
+                fn f(p: RGBA8U) RGBA8U {
+                    return p;
+                }
+            }.f },
+            .{ .rgb, struct {
+                fn f(p: RGBA8U) RGBA8U {
+                    return .{ .r = p.r, .g = p.g, .b = p.b };
+                }
+            }.f },
+            .{ .gray_alpha, struct {
+                fn f(p: RGBA8U) RGBA8U {
+                    return .{ .r = p.r, .g = p.r, .b = p.r, .a = p.a };
+                }
+            }.f },
+            .{ .gray, struct {
+                fn f(p: RGBA8U) RGBA8U {
+                    return .{ .r = p.r, .g = p.r, .b = p.r };
+                }
+            }.f },
+        };
+        for (kinds) |kind| {
+            var these: [pixels.len]RGBA8U = undefined;
+            for (&these, pixels) |*t, p| t.* = kind[1](p);
+            const image = try RawImageData(RGBA8U).initFromBuffer(testing.allocator, .{ .width = 7, .height = 5 }, std.mem.sliceAsBytes(&these));
+            defer image.deinit();
+            const file = try encode(testing.allocator, image);
+            defer testing.allocator.free(file);
+            try testing.expectEqual(@backingInt(kind[0]), file[25]);
+            const back = try decode(testing.allocator, RGBA8U, file, .{});
+            defer back.deinit();
+            try testing.expectEqualSlices(RGBA8U, &these, back.data);
+        }
     }
-    const kinds = [_]struct { ColorType, *const fn (RGBA8U) RGBA8U }{
-        .{ .rgba, struct {
-            fn f(p: RGBA8U) RGBA8U {
-                return p;
-            }
-        }.f },
-        .{ .rgb, struct {
-            fn f(p: RGBA8U) RGBA8U {
-                return .{ .r = p.r, .g = p.g, .b = p.b };
-            }
-        }.f },
-        .{ .gray_alpha, struct {
-            fn f(p: RGBA8U) RGBA8U {
-                return .{ .r = p.r, .g = p.r, .b = p.r, .a = p.a };
-            }
-        }.f },
-        .{ .gray, struct {
-            fn f(p: RGBA8U) RGBA8U {
-                return .{ .r = p.r, .g = p.r, .b = p.r };
-            }
-        }.f },
-    };
-    for (kinds) |kind| {
-        var these: [pixels.len]RGBA8U = undefined;
-        for (&these, pixels) |*t, p| t.* = kind[1](p);
-        const image = try RawImageData(RGBA8U).initFromBuffer(testing.allocator, .{ .width = 7, .height = 5 }, std.mem.sliceAsBytes(&these));
-        defer image.deinit();
-        const file = try encode(testing.allocator, image);
-        defer testing.allocator.free(file);
-        try testing.expectEqual(@backingInt(kind[0]), file[25]);
-        const back = try decode(testing.allocator, RGBA8U, file, .{});
-        defer back.deinit();
-        try testing.expectEqualSlices(RGBA8U, &these, back.data);
-    }
-}
 
-/// A test file of `header`'s kind, with samples from `sample`, every filter used and maybe a palette and tRNS.
-fn testFile(header: Header, sample: *const fn (x: usize, y: usize, c: usize) u16, extra: []const [2][]const u8) ![]u8 {
-    const gpa = testing.allocator;
-    var rows: std.ArrayList(u8) = .empty;
-    defer rows.deinit(gpa);
-    const n = header.color.channels();
-    for (Pass.of(header.interlaced)) |pass| {
-        const pw = pass.width(header.width);
-        if (pw == 0) continue;
-        for (0..pass.height(header.height)) |py| {
-            const row = try rows.addManyAsSlice(gpa, header.rowBytes(pw));
-            @memset(row, 0);
-            for (0..pw * n) |i| {
-                const v = sample(pass.x + i / n * pass.dx, pass.y + py * pass.dy, i % n);
-                switch (header.depth) {
-                    8 => row[i] = @intCast(v),
-                    16 => std.mem.writeInt(u16, row[i * 2 ..][0..2], v, .big),
-                    else => row[i * header.depth / 8] |= @intCast(v << @intCast(8 - header.depth - (i * header.depth) % 8)),
+    /// A test file of `header`'s kind, with samples from `sample`, every filter used and maybe a palette and tRNS.
+    fn testFile(header: Header, sample: *const fn (x: usize, y: usize, c: usize) u16, extra: []const [2][]const u8) ![]u8 {
+        const gpa = testing.allocator;
+        var rows: std.ArrayList(u8) = .empty;
+        defer rows.deinit(gpa);
+        const n = header.color.channels();
+        for (Pass.of(header.interlaced)) |pass| {
+            const pw = pass.width(header.width);
+            if (pw == 0) continue;
+            for (0..pass.height(header.height)) |py| {
+                const row = try rows.addManyAsSlice(gpa, header.rowBytes(pw));
+                @memset(row, 0);
+                for (0..pw * n) |i| {
+                    const v = sample(pass.x + i / n * pass.dx, pass.y + py * pass.dy, i % n);
+                    switch (header.depth) {
+                        8 => row[i] = @intCast(v),
+                        16 => std.mem.writeInt(u16, row[i * 2 ..][0..2], v, .big),
+                        else => row[i * header.depth / 8] |= @intCast(v << @intCast(8 - header.depth - (i * header.depth) % 8)),
+                    }
                 }
             }
         }
+        var out: std.Io.Writer.Allocating = .init(gpa);
+        defer out.deinit();
+        try writeFile(gpa, &out.writer, header, rows.items, 0);
+        // Slot the extra chunks in after IHDR
+        var file: std.Io.Writer.Allocating = .init(gpa);
+        errdefer file.deinit();
+        try file.writer.writeAll(out.written()[0..33]);
+        for (extra) |chunk| try writeChunk(&file.writer, chunk[0][0..4], chunk[1]);
+        try file.writer.writeAll(out.written()[33..]);
+        return file.toOwnedSlice();
     }
-    var out: std.Io.Writer.Allocating = .init(gpa);
-    defer out.deinit();
-    try writeFile(gpa, &out.writer, header, rows.items, 0);
-    // Slot the extra chunks in after IHDR
-    var file: std.Io.Writer.Allocating = .init(gpa);
-    errdefer file.deinit();
-    try file.writer.writeAll(out.written()[0..33]);
-    for (extra) |chunk| try writeChunk(&file.writer, chunk[0][0..4], chunk[1]);
-    try file.writer.writeAll(out.written()[33..]);
-    return file.toOwnedSlice();
-}
 
-test "every color type and depth, interlaced or not" {
-    const Sample = struct {
-        fn f(x: usize, y: usize, c: usize) u16 {
-            return @truncate(x * 7919 + y * 104729 + c * 31337);
-        }
-    };
-    const palette: [3 * 256]u8 = blk: {
-        var p: [3 * 256]u8 = undefined;
-        for (&p, 0..) |*v, i| v.* = @truncate(i * 3);
-        break :blk p;
-    };
-    const alphas: [16]u8 = .{ 0, 17, 34, 51, 68, 85, 102, 119, 136, 153, 170, 187, 204, 221, 238, 255 };
-    const kinds = [_]struct { ColorType, []const u8 }{
-        .{ .gray, &.{ 1, 2, 4, 8, 16 } }, .{ .palette, &.{ 1, 2, 4, 8 } }, .{ .rgb, &.{ 8, 16 } },
-        .{ .gray_alpha, &.{ 8, 16 } },    .{ .rgba, &.{ 8, 16 } },
-    };
-    for (kinds) |kind| for (kind[1]) |depth| {
-        const mask = (@as(u32, 1) << @intCast(depth)) - 1;
-        const Masked = struct {
-            var m: u32 = 0;
+    test "every color type and depth, interlaced or not" {
+        const Sample = struct {
             fn f(x: usize, y: usize, c: usize) u16 {
-                return @intCast(Sample.f(x, y, c) & m);
+                return @truncate(x * 7919 + y * 104729 + c * 31337);
             }
         };
-        Masked.m = mask;
-        const extra: []const [2][]const u8 = if (kind[0] == .palette) &.{ .{ "PLTE", palette[0 .. 3 * (mask + 1)] }, .{ "tRNS", &alphas } } else &.{};
-        var images: [2]*RawImageData(RGBA16U) = undefined;
-        for (&images, [_]bool{ false, true }) |*image, interlaced| {
-            const file = try testFile(.{ .width = 13, .height = 9, .depth = depth, .color = kind[0], .interlaced = interlaced }, Masked.f, extra);
-            defer testing.allocator.free(file);
-            image.* = try decode(testing.allocator, RGBA16U, file, .{});
-        }
-        defer for (images) |image| image.deinit();
-        try testing.expectEqualSlices(RGBA16U, images[0].data, images[1].data);
-
-        // Pixel (5, 3), each sample widened to 16 bits
-        const s = [4]u32{ Masked.f(5, 3, 0), Masked.f(5, 3, 1), Masked.f(5, 3, 2), Masked.f(5, 3, 3) };
-        const wide: u32 = 65535 / mask;
-        const want: [4]u32 = switch (kind[0]) {
-            .gray => .{ s[0] * wide, s[0] * wide, s[0] * wide, 65535 },
-            .palette => .{ @as(u32, palette[s[0] * 3]) * 257, @as(u32, palette[s[0] * 3 + 1]) * 257, @as(u32, palette[s[0] * 3 + 2]) * 257, if (s[0] < 16) @as(u32, alphas[s[0]]) * 257 else 65535 },
-            .rgb => .{ s[0] * wide, s[1] * wide, s[2] * wide, 65535 },
-            .gray_alpha => .{ s[0] * wide, s[0] * wide, s[0] * wide, s[1] * wide },
-            else => .{ s[0] * wide, s[1] * wide, s[2] * wide, s[3] * wide },
+        const palette: [3 * 256]u8 = blk: {
+            var p: [3 * 256]u8 = undefined;
+            for (&p, 0..) |*v, i| v.* = @truncate(i * 3);
+            break :blk p;
         };
-        const got = images[0].data[3 * 13 + 5];
-        try testing.expectEqual(want, [4]u32{ got.r, got.g, got.b, got.a });
-    };
-}
+        const alphas: [16]u8 = .{ 0, 17, 34, 51, 68, 85, 102, 119, 136, 153, 170, 187, 204, 221, 238, 255 };
+        const kinds = [_]struct { ColorType, []const u8 }{
+            .{ .gray, &.{ 1, 2, 4, 8, 16 } }, .{ .palette, &.{ 1, 2, 4, 8 } }, .{ .rgb, &.{ 8, 16 } },
+            .{ .gray_alpha, &.{ 8, 16 } },    .{ .rgba, &.{ 8, 16 } },
+        };
+        for (kinds) |kind| for (kind[1]) |depth| {
+            const mask = (@as(u32, 1) << @intCast(depth)) - 1;
+            const Masked = struct {
+                var m: u32 = 0;
+                fn f(x: usize, y: usize, c: usize) u16 {
+                    return @intCast(Sample.f(x, y, c) & m);
+                }
+            };
+            Masked.m = mask;
+            const extra: []const [2][]const u8 = if (kind[0] == .palette) &.{ .{ "PLTE", palette[0 .. 3 * (mask + 1)] }, .{ "tRNS", &alphas } } else &.{};
+            var images: [2]*RawImageData(RGBA16U) = undefined;
+            for (&images, [_]bool{ false, true }) |*image, interlaced| {
+                const file = try testFile(.{ .width = 13, .height = 9, .depth = depth, .color = kind[0], .interlaced = interlaced }, Masked.f, extra);
+                defer testing.allocator.free(file);
+                image.* = try decode(testing.allocator, RGBA16U, file, .{});
+            }
+            defer for (images) |image| image.deinit();
+            try testing.expectEqualSlices(RGBA16U, images[0].data, images[1].data);
 
-test "tRNS clears its one gray or RGB color" {
-    const Sample = struct {
-        fn f(x: usize, _: usize, c: usize) u16 {
-            return @intCast(x * 1000 + c);
-        }
-    };
-    const gray = try testFile(.{ .width = 3, .height = 1, .depth = 16, .color = .gray, .interlaced = false }, Sample.f, &.{.{ "tRNS", &.{ 0x03, 0xe8 } }});
-    defer testing.allocator.free(gray);
-    const a = try decode(testing.allocator, RGBA16U, gray, .{});
-    defer a.deinit();
-    try testing.expectEqualSlices(u16, &.{ 65535, 0, 65535 }, &.{ a.data[0].a, a.data[1].a, a.data[2].a });
-
-    const rgb = try testFile(.{ .width = 3, .height = 1, .depth = 16, .color = .rgb, .interlaced = false }, Sample.f, &.{.{ "tRNS", &.{ 0x07, 0xd0, 0x07, 0xd1, 0x07, 0xd2 } }});
-    defer testing.allocator.free(rgb);
-    const b = try decode(testing.allocator, RGBA16U, rgb, .{});
-    defer b.deinit();
-    try testing.expectEqualSlices(u16, &.{ 65535, 65535, 0 }, &.{ b.data[0].a, b.data[1].a, b.data[2].a });
-}
-
-test "bad files are refused" {
-    var pixels: [2 * 2]RGBA8U = .{ .{ .r = 1 }, .{ .g = 2 }, .{ .b = 3 }, .{ .a = 4 } };
-    const image = try RawImageData(RGBA8U).initFromBuffer(testing.allocator, .{ .width = 2, .height = 2 }, std.mem.sliceAsBytes(&pixels));
-    defer image.deinit();
-    const file = try encode(testing.allocator, image);
-    defer testing.allocator.free(file);
-
-    for (0..file.len) |len| try testing.expectError(error.InvalidImage, decode(testing.allocator, RGBA8U, file[0..len], .{}));
-    try testing.expectError(error.TooBig, decode(testing.allocator, RGBA8U, file, .{ .max_side = 1 }));
-
-    // A filter type past Paeth
-    const Sample = struct {
-        fn f(_: usize, _: usize, _: usize) u16 {
-            return 0;
-        }
-    };
-    const plain = try testFile(.{ .width = 1, .height = 1, .depth = 8, .color = .gray, .interlaced = false }, Sample.f, &.{});
-    defer testing.allocator.free(plain);
-    // Swap the IDAT for one whose only row says filter 5
-    const idat_at = std.mem.find(u8, plain, "IDAT").? - 4;
-    var swapped: std.Io.Writer.Allocating = .init(testing.allocator);
-    defer swapped.deinit();
-    try swapped.writer.writeAll(plain[0..idat_at]);
-    {
-        var z: std.Io.Writer.Allocating = try .initCapacity(testing.allocator, 64);
-        defer z.deinit();
-        const window = try testing.allocator.alloc(u8, flate.max_window_len);
-        defer testing.allocator.free(window);
-        const c = try testing.allocator.create(flate.Compress);
-        defer testing.allocator.destroy(c);
-        c.* = try .init(&z.writer, window, .zlib, .default);
-        try c.writer.writeAll(&.{ 5, 0 });
-        try c.finish();
-        try writeChunk(&swapped.writer, "IDAT", z.written());
+            // Pixel (5, 3), each sample widened to 16 bits
+            const s = [4]u32{ Masked.f(5, 3, 0), Masked.f(5, 3, 1), Masked.f(5, 3, 2), Masked.f(5, 3, 3) };
+            const wide: u32 = 65535 / mask;
+            const want: [4]u32 = switch (kind[0]) {
+                .gray => .{ s[0] * wide, s[0] * wide, s[0] * wide, 65535 },
+                .palette => .{ @as(u32, palette[s[0] * 3]) * 257, @as(u32, palette[s[0] * 3 + 1]) * 257, @as(u32, palette[s[0] * 3 + 2]) * 257, if (s[0] < 16) @as(u32, alphas[s[0]]) * 257 else 65535 },
+                .rgb => .{ s[0] * wide, s[1] * wide, s[2] * wide, 65535 },
+                .gray_alpha => .{ s[0] * wide, s[0] * wide, s[0] * wide, s[1] * wide },
+                else => .{ s[0] * wide, s[1] * wide, s[2] * wide, s[3] * wide },
+            };
+            const got = images[0].data[3 * 13 + 5];
+            try testing.expectEqual(want, [4]u32{ got.r, got.g, got.b, got.a });
+        };
     }
-    try writeChunk(&swapped.writer, "IEND", "");
-    try testing.expectError(error.InvalidImage, decode(testing.allocator, RGBA8U, swapped.written(), .{}));
 
-    // An unknown critical chunk, and an unknown ancillary one that's skipped
-    const critical = try testFile(.{ .width = 1, .height = 1, .depth = 8, .color = .gray, .interlaced = false }, Sample.f, &.{.{ "ABCD", "x" }});
-    defer testing.allocator.free(critical);
-    try testing.expectError(error.UnsupportedFormat, decode(testing.allocator, RGBA8U, critical, .{}));
-    const ancillary = try testFile(.{ .width = 1, .height = 1, .depth = 8, .color = .gray, .interlaced = false }, Sample.f, &.{.{ "abCD", "x" }});
-    defer testing.allocator.free(ancillary);
-    const fine = try decode(testing.allocator, RGBA8U, ancillary, .{});
-    fine.deinit();
+    test "tRNS clears its one gray or RGB color" {
+        const Sample = struct {
+            fn f(x: usize, _: usize, c: usize) u16 {
+                return @intCast(x * 1000 + c);
+            }
+        };
+        const gray = try testFile(.{ .width = 3, .height = 1, .depth = 16, .color = .gray, .interlaced = false }, Sample.f, &.{.{ "tRNS", &.{ 0x03, 0xe8 } }});
+        defer testing.allocator.free(gray);
+        const a = try decode(testing.allocator, RGBA16U, gray, .{});
+        defer a.deinit();
+        try testing.expectEqualSlices(u16, &.{ 65535, 0, 65535 }, &.{ a.data[0].a, a.data[1].a, a.data[2].a });
+
+        const rgb = try testFile(.{ .width = 3, .height = 1, .depth = 16, .color = .rgb, .interlaced = false }, Sample.f, &.{.{ "tRNS", &.{ 0x07, 0xd0, 0x07, 0xd1, 0x07, 0xd2 } }});
+        defer testing.allocator.free(rgb);
+        const b = try decode(testing.allocator, RGBA16U, rgb, .{});
+        defer b.deinit();
+        try testing.expectEqualSlices(u16, &.{ 65535, 65535, 0 }, &.{ b.data[0].a, b.data[1].a, b.data[2].a });
+    }
+
+    test "bad files are refused" {
+        var pixels: [2 * 2]RGBA8U = .{ .{ .r = 1 }, .{ .g = 2 }, .{ .b = 3 }, .{ .a = 4 } };
+        const image = try RawImageData(RGBA8U).initFromBuffer(testing.allocator, .{ .width = 2, .height = 2 }, std.mem.sliceAsBytes(&pixels));
+        defer image.deinit();
+        const file = try encode(testing.allocator, image);
+        defer testing.allocator.free(file);
+
+        for (0..file.len) |len| try testing.expectError(error.InvalidImage, decode(testing.allocator, RGBA8U, file[0..len], .{}));
+        try testing.expectError(error.TooBig, decode(testing.allocator, RGBA8U, file, .{ .max_side = 1 }));
+
+        // A filter type past Paeth
+        const Sample = struct {
+            fn f(_: usize, _: usize, _: usize) u16 {
+                return 0;
+            }
+        };
+        const plain = try testFile(.{ .width = 1, .height = 1, .depth = 8, .color = .gray, .interlaced = false }, Sample.f, &.{});
+        defer testing.allocator.free(plain);
+        // Swap the IDAT for one whose only row says filter 5
+        const idat_at = std.mem.find(u8, plain, "IDAT").? - 4;
+        var swapped: std.Io.Writer.Allocating = .init(testing.allocator);
+        defer swapped.deinit();
+        try swapped.writer.writeAll(plain[0..idat_at]);
+        {
+            var z: std.Io.Writer.Allocating = try .initCapacity(testing.allocator, 64);
+            defer z.deinit();
+            const window = try testing.allocator.alloc(u8, flate.max_window_len);
+            defer testing.allocator.free(window);
+            const c = try testing.allocator.create(flate.Compress);
+            defer testing.allocator.destroy(c);
+            c.* = try .init(&z.writer, window, .zlib, .default);
+            try c.writer.writeAll(&.{ 5, 0 });
+            try c.finish();
+            try writeChunk(&swapped.writer, "IDAT", z.written());
+        }
+        try writeChunk(&swapped.writer, "IEND", "");
+        try testing.expectError(error.InvalidImage, decode(testing.allocator, RGBA8U, swapped.written(), .{}));
+
+        // An unknown critical chunk, and an unknown ancillary one that's skipped
+        const critical = try testFile(.{ .width = 1, .height = 1, .depth = 8, .color = .gray, .interlaced = false }, Sample.f, &.{.{ "ABCD", "x" }});
+        defer testing.allocator.free(critical);
+        try testing.expectError(error.UnsupportedFormat, decode(testing.allocator, RGBA8U, critical, .{}));
+        const ancillary = try testFile(.{ .width = 1, .height = 1, .depth = 8, .color = .gray, .interlaced = false }, Sample.f, &.{.{ "abCD", "x" }});
+        defer testing.allocator.free(ancillary);
+        const fine = try decode(testing.allocator, RGBA8U, ancillary, .{});
+        fine.deinit();
+    }
+};
+
+test {
+    _ = tests;
 }

@@ -5,7 +5,6 @@ const bc4 = @import("bc4.zig");
 
 const R8U = @import("../pixel_formats.zig").R8U;
 const RGBA8U = @import("../pixel_formats.zig").RGBA8U;
-const testing = @import("../testing.zig");
 
 pub const BC3Block = extern struct {
     pub const TexelFormat = RGBA8U;
@@ -49,13 +48,21 @@ pub const BC3Block = extern struct {
     }
 };
 
-test "bc3 decode" {
-    try testing.expectDecodeHash(.bc3, RGBA8U, "ziggy.bc3", .{ .width = 512, .height = 512 }, .{}, 0x873CCD9C);
-    try testing.expectDecodeHash(.bc3, RGBA8U, "alpha_gradient.bc3", .{ .width = 960, .height = 480 }, .{}, 0x0E0A0543);
-}
+const tests = struct {
+    const testing = @import("../testing.zig");
 
-test "bc3 encode" {
-    try testing.expectEncodeHash(.bc3, RGBA8U, "ziggy.rgba", .{ .width = 512, .height = 512 }, .{}, 0x12565F11);
-    try testing.expectEncodeHash(.bc3, RGBA8U, "alpha_gradient.rgba", .{ .width = 960, .height = 480 }, .{}, 0x476402E0);
-    try testing.expectRoundTripPsnr(.bc3, RGBA8U, "alpha_gradient.rgba", .{ .width = 960, .height = 480 }, 49.5);
+    test "bc3 decode" {
+        try testing.expectDecodeHash(.bc3, RGBA8U, "ziggy.bc3", .{ .width = 512, .height = 512 }, .{}, 0x873CCD9C);
+        try testing.expectDecodeHash(.bc3, RGBA8U, "alpha_gradient.bc3", .{ .width = 960, .height = 480 }, .{}, 0x0E0A0543);
+    }
+
+    test "bc3 encode" {
+        try testing.expectEncodeHash(.bc3, RGBA8U, "ziggy.rgba", .{ .width = 512, .height = 512 }, .{}, 0x12565F11);
+        try testing.expectEncodeHash(.bc3, RGBA8U, "alpha_gradient.rgba", .{ .width = 960, .height = 480 }, .{}, 0x476402E0);
+        try testing.expectRoundTripPsnr(.bc3, RGBA8U, "alpha_gradient.rgba", .{ .width = 960, .height = 480 }, 49.5);
+    }
+};
+
+test {
+    _ = tests;
 }

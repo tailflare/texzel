@@ -9,7 +9,6 @@ const R16U = pixel_formats.R16U;
 const RG16U = pixel_formats.RG16U;
 const R16S = pixel_formats.R16S;
 const RG16S = pixel_formats.RG16S;
-const testing = @import("../testing.zig");
 
 const block_texels = 16;
 
@@ -322,106 +321,114 @@ fn channelValues(texels: anytype, comptime channel: []const u8) [block_texels]i3
     return values;
 }
 
-test "eac alpha8 decode" {
-    // Base 100, multiplier 3, table 2, texel j in column order uses index j % 8
-    const values = decode(0x6432_053977053977, .alpha8);
-    const palette = [8]i32{ 94, 85, 76, 61, 103, 112, 121, 136 };
-    for (values, 0..) |v, i| {
-        const j = (i % 4) * 4 + i / 4;
-        try std.testing.expectEqual(palette[j % 8], v);
-    }
+const tests = struct {
+    const testing = @import("../testing.zig");
 
-    // Base 250, multiplier 15, table 0, all index 7: 250 + 14 * 15 clamps to 255
-    try std.testing.expectEqual(@as(i32, 255), decode(0xFAF0_FFFFFFFFFFFF, .alpha8)[0]);
-}
-
-test "eac r11 decode" {
-    // Same fields as the alpha8 test, in 11 bit units: 100 * 8 + 4 + modifier * 3 * 8
-    {
-        const values = decode(0x6432_053977053977, .r11);
-        const palette = [8]i32{ 756, 684, 612, 492, 828, 900, 972, 1092 };
+    test "eac alpha8 decode" {
+        // Base 100, multiplier 3, table 2, texel j in column order uses index j % 8
+        const values = decode(0x6432_053977053977, .alpha8);
+        const palette = [8]i32{ 94, 85, 76, 61, 103, 112, 121, 136 };
         for (values, 0..) |v, i| {
             const j = (i % 4) * 4 + i / 4;
             try std.testing.expectEqual(palette[j % 8], v);
         }
+
+        // Base 250, multiplier 15, table 0, all index 7: 250 + 14 * 15 clamps to 255
+        try std.testing.expectEqual(@as(i32, 255), decode(0xFAF0_FFFFFFFFFFFF, .alpha8)[0]);
     }
 
-    // A multiplier of 0 adds the bare modifier
-    {
-        const values = decode(0x6402_053977053977, .r11);
-        const palette = [8]i32{ 802, 799, 796, 791, 805, 808, 811, 816 };
-        for (values, 0..) |v, i| {
-            const j = (i % 4) * 4 + i / 4;
-            try std.testing.expectEqual(palette[j % 8], v);
+    test "eac r11 decode" {
+        // Same fields as the alpha8 test, in 11 bit units: 100 * 8 + 4 + modifier * 3 * 8
+        {
+            const values = decode(0x6432_053977053977, .r11);
+            const palette = [8]i32{ 756, 684, 612, 492, 828, 900, 972, 1092 };
+            for (values, 0..) |v, i| {
+                const j = (i % 4) * 4 + i / 4;
+                try std.testing.expectEqual(palette[j % 8], v);
+            }
+        }
+
+        // A multiplier of 0 adds the bare modifier
+        {
+            const values = decode(0x6402_053977053977, .r11);
+            const palette = [8]i32{ 802, 799, 796, 791, 805, 808, 811, 816 };
+            for (values, 0..) |v, i| {
+                const j = (i % 4) * 4 + i / 4;
+                try std.testing.expectEqual(palette[j % 8], v);
+            }
         }
     }
-}
 
-test "eac flat blocks encode exactly" {
-    for ([_]i32{ 0, 1, 2, 3, 4, 5, 100, 254, 255 }) |v| {
-        const values: [block_texels]i32 = @splat(v);
-        try std.testing.expectEqualSlices(i32, &values, &decode(encode(values, .alpha8), .alpha8));
-    }
-    var v: i32 = 0;
-    while (v <= 2047) : (v += 1) {
-        const values: [block_texels]i32 = @splat(v);
-        try std.testing.expectEqualSlices(i32, &values, &decode(encode(values, .r11), .r11));
-    }
-}
-
-test "eac signed r11 decode" {
-    // Base -100, multiplier 3, table 2: -100 * 8 + modifier * 3 * 8
-    {
-        const values = decode(0x9C32_053977053977, .signed_r11);
-        const palette = [8]i32{ -848, -920, -992, -1023, -776, -704, -632, -512 };
-        for (values, 0..) |v, i| {
-            const j = (i % 4) * 4 + i / 4;
-            try std.testing.expectEqual(palette[j % 8], v);
+    test "eac flat blocks encode exactly" {
+        for ([_]i32{ 0, 1, 2, 3, 4, 5, 100, 254, 255 }) |v| {
+            const values: [block_texels]i32 = @splat(v);
+            try std.testing.expectEqualSlices(i32, &values, &decode(encode(values, .alpha8), .alpha8));
+        }
+        var v: i32 = 0;
+        while (v <= 2047) : (v += 1) {
+            const values: [block_texels]i32 = @splat(v);
+            try std.testing.expectEqualSlices(i32, &values, &decode(encode(values, .r11), .r11));
         }
     }
-    // A base of -128 counts as -127, and a multiplier of 0 adds the bare modifier
-    try std.testing.expectEqual(@as(i32, -1016 - 2), decode(0x8002_000000000000, .signed_r11)[0]);
-}
 
-test "eac signed flat blocks encode exactly" {
-    var v: i32 = -1023;
-    while (v <= 1023) : (v += 1) {
-        const values: [block_texels]i32 = @splat(v);
-        try std.testing.expectEqualSlices(i32, &values, &decode(encode(values, .signed_r11), .signed_r11));
+    test "eac signed r11 decode" {
+        // Base -100, multiplier 3, table 2: -100 * 8 + modifier * 3 * 8
+        {
+            const values = decode(0x9C32_053977053977, .signed_r11);
+            const palette = [8]i32{ -848, -920, -992, -1023, -776, -704, -632, -512 };
+            for (values, 0..) |v, i| {
+                const j = (i % 4) * 4 + i / 4;
+                try std.testing.expectEqual(palette[j % 8], v);
+            }
+        }
+        // A base of -128 counts as -127, and a multiplier of 0 adds the bare modifier
+        try std.testing.expectEqual(@as(i32, -1016 - 2), decode(0x8002_000000000000, .signed_r11)[0]);
     }
-}
 
-test "eac signed round trip" {
-    // A gradient over most of the range fits about as well as the same one shifted up does unsigned
-    var signed: [block_texels]i32 = undefined;
-    var unsigned: [block_texels]i32 = undefined;
-    for (&signed, &unsigned, 0..) |*s, *u, i| {
-        s.* = @as(i32, @intCast(i)) * 125 - 938;
-        u.* = s.* + 1024;
+    test "eac signed flat blocks encode exactly" {
+        var v: i32 = -1023;
+        while (v <= 1023) : (v += 1) {
+            const values: [block_texels]i32 = @splat(v);
+            try std.testing.expectEqualSlices(i32, &values, &decode(encode(values, .signed_r11), .signed_r11));
+        }
     }
-    var signed_worst: u32 = 0;
-    var unsigned_worst: u32 = 0;
-    for (signed, decode(encode(signed, .signed_r11), .signed_r11)) |want, got| signed_worst = @max(signed_worst, @abs(want - got));
-    for (unsigned, decode(encode(unsigned, .r11), .r11)) |want, got| unsigned_worst = @max(unsigned_worst, @abs(want - got));
-    try std.testing.expect(signed_worst <= unsigned_worst + 8);
-    const blocks = EACRG11SBlock.encodeBlock(@splat(.{ .r = -32767, .g = 32767 }), .{}).decodeBlock(.{});
-    try std.testing.expectEqual(RG16S{ .r = -32767, .g = 32767 }, blocks[0]);
-}
 
-test "eac r11 decode reference" {
-    try testing.expectDecodeHash(.eac_r11, pixel_formats.R8U, "ziggy.eacr", .{ .width = 512, .height = 512 }, .{}, 0x3508AF85);
-}
+    test "eac signed round trip" {
+        // A gradient over most of the range fits about as well as the same one shifted up does unsigned
+        var signed: [block_texels]i32 = undefined;
+        var unsigned: [block_texels]i32 = undefined;
+        for (&signed, &unsigned, 0..) |*s, *u, i| {
+            s.* = @as(i32, @intCast(i)) * 125 - 938;
+            u.* = s.* + 1024;
+        }
+        var signed_worst: u32 = 0;
+        var unsigned_worst: u32 = 0;
+        for (signed, decode(encode(signed, .signed_r11), .signed_r11)) |want, got| signed_worst = @max(signed_worst, @abs(want - got));
+        for (unsigned, decode(encode(unsigned, .r11), .r11)) |want, got| unsigned_worst = @max(unsigned_worst, @abs(want - got));
+        try std.testing.expect(signed_worst <= unsigned_worst + 8);
+        const blocks = EACRG11SBlock.encodeBlock(@splat(.{ .r = -32767, .g = 32767 }), .{}).decodeBlock(.{});
+        try std.testing.expectEqual(RG16S{ .r = -32767, .g = 32767 }, blocks[0]);
+    }
 
-test "eac rg11 decode reference" {
-    try testing.expectDecodeHash(.eac_rg11, pixel_formats.RG8U, "ziggy.eacrg", .{ .width = 512, .height = 512 }, .{}, 0x213AD2CD);
-}
+    test "eac r11 decode reference" {
+        try testing.expectDecodeHash(.eac_r11, pixel_formats.R8U, "ziggy.eacr", .{ .width = 512, .height = 512 }, .{}, 0x3508AF85);
+    }
 
-test "eac r11 encode" {
-    try testing.expectEncodeHash(.eac_r11, pixel_formats.R8U, "ziggy.r", .{ .width = 512, .height = 512 }, .{}, 0xEB642F8D);
-    try testing.expectRoundTripPsnr(.eac_r11, pixel_formats.R8U, "ziggy.r", .{ .width = 512, .height = 512 }, 55.5);
-}
+    test "eac rg11 decode reference" {
+        try testing.expectDecodeHash(.eac_rg11, pixel_formats.RG8U, "ziggy.eacrg", .{ .width = 512, .height = 512 }, .{}, 0x213AD2CD);
+    }
 
-test "eac rg11 encode" {
-    try testing.expectEncodeHash(.eac_rg11, pixel_formats.RG8U, "ziggy.rg", .{ .width = 512, .height = 512 }, .{}, 0x8FF49CDA);
-    try testing.expectRoundTripPsnr(.eac_rg11, pixel_formats.RG8U, "ziggy.rg", .{ .width = 512, .height = 512 }, 58.5);
+    test "eac r11 encode" {
+        try testing.expectEncodeHash(.eac_r11, pixel_formats.R8U, "ziggy.r", .{ .width = 512, .height = 512 }, .{}, 0xEB642F8D);
+        try testing.expectRoundTripPsnr(.eac_r11, pixel_formats.R8U, "ziggy.r", .{ .width = 512, .height = 512 }, 55.5);
+    }
+
+    test "eac rg11 encode" {
+        try testing.expectEncodeHash(.eac_rg11, pixel_formats.RG8U, "ziggy.rg", .{ .width = 512, .height = 512 }, .{}, 0x8FF49CDA);
+        try testing.expectRoundTripPsnr(.eac_rg11, pixel_formats.RG8U, "ziggy.rg", .{ .width = 512, .height = 512 }, 58.5);
+    }
+};
+
+test {
+    _ = tests;
 }

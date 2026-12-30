@@ -1,7 +1,5 @@
 const std = @import("std");
 
-const pixel_formats = @import("../pixel_formats.zig");
-
 /// Converts a fixed size array of texels. See `convertTexel`.
 pub fn convertTexels(comptime ResultTexel: type, input: anytype) [input.len]ResultTexel {
     return convertTexelsWithSwizzle(ResultTexel, input, struct {});
@@ -139,8 +137,102 @@ pub fn scaleBitWidth(source_value: anytype, comptime TargetType: type) TargetTyp
     return @intCast((@as(Wide, source_value) * target_max + source_max / 2) / source_max);
 }
 
-test convertTexel {
-    {
+const tests = struct {
+    const pixel_formats = @import("../pixel_formats.zig");
+
+    test convertTexel {
+        {
+            const input = pixel_formats.RGBA8U{
+                .r = 255,
+                .g = 128,
+                .b = 64,
+                .a = 0,
+            };
+
+            const output = convertTexel(input, pixel_formats.RGBA16U);
+
+            const expected = pixel_formats.RGBA16U{
+                .r = 65535,
+                .g = 32896,
+                .b = 16448,
+                .a = 0,
+            };
+
+            try std.testing.expectEqual(expected, output);
+        }
+
+        {
+            const input = pixel_formats.RGBA8U{
+                .r = 255,
+                .g = 128,
+                .b = 64,
+                .a = 0,
+            };
+
+            const output = convertTexel(input, pixel_formats.RGBA16F);
+
+            const expected = pixel_formats.RGBA16F{
+                .r = 1.0,
+                .g = 0.5,
+                .b = 0.25,
+                .a = 0.0,
+            };
+
+            try std.testing.expectApproxEqRel(expected.r, output.r, 0.01);
+            try std.testing.expectApproxEqRel(expected.g, output.g, 0.01);
+            try std.testing.expectApproxEqRel(expected.b, output.b, 0.01);
+            try std.testing.expectApproxEqRel(expected.a, output.a, 0.01);
+        }
+
+        {
+            const input = pixel_formats.RGBA16F{
+                .r = 1.0,
+                .g = 0.5,
+                .b = 0.25,
+                .a = 0.0,
+            };
+
+            const output = convertTexel(input, pixel_formats.RGBA8U);
+
+            const expected = pixel_formats.RGBA8U{
+                .r = 255,
+                .g = 128,
+                .b = 64,
+                .a = 0,
+            };
+
+            try std.testing.expectEqual(expected, output);
+        }
+
+        {
+            const input = pixel_formats.RGBA8U{
+                .r = 255,
+                .g = 128,
+                .b = 64,
+                .a = 255,
+            };
+
+            const MiniTexel = struct {
+                r: u5,
+                g: u6,
+                b: u5,
+                a: u1,
+            };
+
+            const mini = convertTexel(input, MiniTexel);
+
+            const expected = MiniTexel{
+                .r = 31,
+                .g = 32,
+                .b = 8,
+                .a = 1,
+            };
+
+            try std.testing.expectEqual(expected, mini);
+        }
+    }
+
+    test convertTexelWithSwizzle {
         const input = pixel_formats.RGBA8U{
             .r = 255,
             .g = 128,
@@ -148,53 +240,16 @@ test convertTexel {
             .a = 0,
         };
 
-        const output = convertTexel(input, pixel_formats.RGBA16U);
-
-        const expected = pixel_formats.RGBA16U{
-            .r = 65535,
-            .g = 32896,
-            .b = 16448,
-            .a = 0,
-        };
-
-        try std.testing.expectEqual(expected, output);
-    }
-
-    {
-        const input = pixel_formats.RGBA8U{
-            .r = 255,
-            .g = 128,
-            .b = 64,
-            .a = 0,
-        };
-
-        const output = convertTexel(input, pixel_formats.RGBA16F);
-
-        const expected = pixel_formats.RGBA16F{
-            .r = 1.0,
-            .g = 0.5,
-            .b = 0.25,
-            .a = 0.0,
-        };
-
-        try std.testing.expectApproxEqRel(expected.r, output.r, 0.01);
-        try std.testing.expectApproxEqRel(expected.g, output.g, 0.01);
-        try std.testing.expectApproxEqRel(expected.b, output.b, 0.01);
-        try std.testing.expectApproxEqRel(expected.a, output.a, 0.01);
-    }
-
-    {
-        const input = pixel_formats.RGBA16F{
-            .r = 1.0,
-            .g = 0.5,
-            .b = 0.25,
-            .a = 0.0,
-        };
-
-        const output = convertTexel(input, pixel_formats.RGBA8U);
+        const output = convertTexelWithSwizzle(
+            input,
+            pixel_formats.RGBA8U,
+            struct {
+                r: []const u8 = "b",
+            },
+        );
 
         const expected = pixel_formats.RGBA8U{
-            .r = 255,
+            .r = 64,
             .g = 128,
             .b = 64,
             .a = 0,
@@ -203,93 +258,44 @@ test convertTexel {
         try std.testing.expectEqual(expected, output);
     }
 
-    {
-        const input = pixel_formats.RGBA8U{
-            .r = 255,
-            .g = 128,
-            .b = 64,
-            .a = 255,
-        };
-
-        const MiniTexel = struct {
-            r: u5,
-            g: u6,
-            b: u5,
-            a: u1,
-        };
-
-        const mini = convertTexel(input, MiniTexel);
-
-        const expected = MiniTexel{
-            .r = 31,
-            .g = 32,
-            .b = 8,
-            .a = 1,
-        };
-
-        try std.testing.expectEqual(expected, mini);
+    test scaleBitWidth {
+        try std.testing.expectEqual(65535, scaleBitWidth(@as(u8, 255), u16));
+        try std.testing.expectEqual(32896, scaleBitWidth(@as(u8, 128), u16));
+        try std.testing.expectEqual(247, scaleBitWidth(@as(u5, 30), u8));
+        try std.testing.expectEqual(238, scaleBitWidth(@as(u4, 14), u8));
+        try std.testing.expectEqual(30, scaleBitWidth(@as(u8, 247), u5));
+        try std.testing.expectEqual(0, scaleBitWidth(@as(u8, 4), u5));
+        try std.testing.expectEqual(1, scaleBitWidth(@as(u8, 5), u5));
     }
-}
 
-test convertTexelWithSwizzle {
-    const input = pixel_formats.RGBA8U{
-        .r = 255,
-        .g = 128,
-        .b = 64,
-        .a = 0,
-    };
+    test scaleSnorm {
+        try std.testing.expectEqual(32767, scaleSnorm(@as(i8, 127), i16));
+        try std.testing.expectEqual(-32767, scaleSnorm(@as(i8, -128), i16));
+        try std.testing.expectEqual(-127, scaleSnorm(@as(i8, -128), i8));
+        try std.testing.expectEqual(1023, scaleSnorm(@as(i16, 32767), i11));
+        try std.testing.expectEqual(-1, scaleSnorm(@as(i16, -32), i11));
+        try std.testing.expectEqual(0, scaleSnorm(@as(i16, -15), i11));
+    }
 
-    const output = convertTexelWithSwizzle(
-        input,
-        pixel_formats.RGBA8U,
-        struct {
-            r: []const u8 = "b",
-        },
-    );
+    test "signed fields are snorm" {
+        const S = struct { r: i8 = 0, g: i8 = 0 };
+        const F = struct { r: f32 = 0, g: f32 = 0 };
+        const U = struct { r: u8 = 0, g: u8 = 0 };
+        try std.testing.expectEqual(F{ .r = -1, .g = 1 }, convertTexel(S{ .r = -128, .g = 127 }, F));
+        try std.testing.expectEqual(S{ .r = -127, .g = 64 }, convertTexel(F{ .r = -2, .g = 0.5 }, S));
+        try std.testing.expectEqual(U{ .r = 0, .g = 255 }, convertTexel(S{ .r = -50, .g = 127 }, U));
+        try std.testing.expectEqual(S{ .r = 0, .g = 127 }, convertTexel(U{ .r = 0, .g = 255 }, S));
+    }
 
-    const expected = pixel_formats.RGBA8U{
-        .r = 64,
-        .g = 128,
-        .b = 64,
-        .a = 0,
-    };
+    test convertTexels {
+        const input = [_]pixel_formats.R8U{ .{ .r = 0 }, .{ .r = 255 } };
+        const output = convertTexels(pixel_formats.RGBA8U, input);
 
-    try std.testing.expectEqual(expected, output);
-}
+        try std.testing.expectEqual(pixel_formats.RGBA8U{ .r = 0, .g = 0, .b = 0, .a = 255 }, output[0]);
+        try std.testing.expectEqual(pixel_formats.RGBA8U{ .r = 255, .g = 0, .b = 0, .a = 255 }, output[1]);
+    }
+};
 
-test scaleBitWidth {
-    try std.testing.expectEqual(65535, scaleBitWidth(@as(u8, 255), u16));
-    try std.testing.expectEqual(32896, scaleBitWidth(@as(u8, 128), u16));
-    try std.testing.expectEqual(247, scaleBitWidth(@as(u5, 30), u8));
-    try std.testing.expectEqual(238, scaleBitWidth(@as(u4, 14), u8));
-    try std.testing.expectEqual(30, scaleBitWidth(@as(u8, 247), u5));
-    try std.testing.expectEqual(0, scaleBitWidth(@as(u8, 4), u5));
-    try std.testing.expectEqual(1, scaleBitWidth(@as(u8, 5), u5));
-}
-
-test scaleSnorm {
-    try std.testing.expectEqual(32767, scaleSnorm(@as(i8, 127), i16));
-    try std.testing.expectEqual(-32767, scaleSnorm(@as(i8, -128), i16));
-    try std.testing.expectEqual(-127, scaleSnorm(@as(i8, -128), i8));
-    try std.testing.expectEqual(1023, scaleSnorm(@as(i16, 32767), i11));
-    try std.testing.expectEqual(-1, scaleSnorm(@as(i16, -32), i11));
-    try std.testing.expectEqual(0, scaleSnorm(@as(i16, -15), i11));
-}
-
-test "signed fields are snorm" {
-    const S = struct { r: i8 = 0, g: i8 = 0 };
-    const F = struct { r: f32 = 0, g: f32 = 0 };
-    const U = struct { r: u8 = 0, g: u8 = 0 };
-    try std.testing.expectEqual(F{ .r = -1, .g = 1 }, convertTexel(S{ .r = -128, .g = 127 }, F));
-    try std.testing.expectEqual(S{ .r = -127, .g = 64 }, convertTexel(F{ .r = -2, .g = 0.5 }, S));
-    try std.testing.expectEqual(U{ .r = 0, .g = 255 }, convertTexel(S{ .r = -50, .g = 127 }, U));
-    try std.testing.expectEqual(S{ .r = 0, .g = 127 }, convertTexel(U{ .r = 0, .g = 255 }, S));
-}
-
-test convertTexels {
-    const input = [_]pixel_formats.R8U{ .{ .r = 0 }, .{ .r = 255 } };
-    const output = convertTexels(pixel_formats.RGBA8U, input);
-
-    try std.testing.expectEqual(pixel_formats.RGBA8U{ .r = 0, .g = 0, .b = 0, .a = 255 }, output[0]);
-    try std.testing.expectEqual(pixel_formats.RGBA8U{ .r = 255, .g = 0, .b = 0, .a = 255 }, output[1]);
+test {
+    _ = tests;
 }

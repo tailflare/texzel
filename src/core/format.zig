@@ -497,63 +497,69 @@ fn astc(comptime format: Format) Info {
     @compileError("no info for " ++ name);
 }
 
-const testing = std.testing;
+const tests = struct {
+    const testing = std.testing;
 
-test "every format sizes, its texel matches, and its numbers go both ways" {
-    for (std.enums.values(Format)) |f| {
-        const i = f.info().?;
-        try testing.expect(f.block().?.bytes > 0);
-        if (i.vulkan != 0) try testing.expectEqual(f, Format.fromVulkan(i.vulkan).?);
-        // BC1 without alpha comes back with it
-        if (i.dxgi != .unknown and f != .bc1_rgb_unorm and f != .bc1_rgb_srgb) try testing.expectEqual(f, Format.fromDxgi(i.dxgi).?);
+    test "every format sizes, its texel matches, and its numbers go both ways" {
+        for (std.enums.values(Format)) |f| {
+            const i = f.info().?;
+            try testing.expect(f.block().?.bytes > 0);
+            if (i.vulkan != 0) try testing.expectEqual(f, Format.fromVulkan(i.vulkan).?);
+            // BC1 without alpha comes back with it
+            if (i.dxgi != .unknown and f != .bc1_rgb_unorm and f != .bc1_rgb_srgb) try testing.expectEqual(f, Format.fromDxgi(i.dxgi).?);
+        }
+        inline for (comptime std.enums.values(Format)) |f| {
+            if (comptime f.Texel()) |T| {
+                try testing.expectEqual(f.block().?.bytes, @sizeOf(T));
+                try expectTexelMatches(f, T);
+            }
+        }
+        try testing.expectEqual(Format.bc1_rgba_unorm, Format.fromDxgi(.bc1_typeless).?);
+        try testing.expectEqual(Format.r16_sfloat, Format.fromDxgi(.r16_typeless).?);
+        try testing.expectEqual(null, Format.fromDxgi(.nv12));
+        try testing.expectEqual(Format.astc_10x6_sfloat, Format.fromVulkan(1000066009).?);
+        try testing.expectEqual(Format.astc_12x12_srgb, Format.fromVulkan(184).?);
     }
-    inline for (comptime std.enums.values(Format)) |f| {
-        if (comptime f.Texel()) |T| {
-            try testing.expectEqual(f.block().?.bytes, @sizeOf(T));
-            try expectTexelMatches(f, T);
+
+    test "an unnamed format has no info, size or other numbers" {
+        const f: Format = @fromBackingInt(200);
+        try testing.expectEqual(null, f.info());
+        try testing.expectEqual(null, f.block());
+        try testing.expectEqual(0, f.imageSize(.{ .width = 4, .height = 4 }));
+        try testing.expect(!f.isCompressed() and !f.isSrgb());
+        try testing.expectEqual(null, f.toDxgi());
+        try testing.expectEqual(null, f.toVulkan());
+    }
+
+    /// `T`'s fields are the layout's channels, in its order, each as wide and of the kind its numbers say.
+    fn expectTexelMatches(comptime f: Format, comptime T: type) !void {
+        // Packed floats convert through their own code
+        if (@hasDecl(T, "Unpacked")) return;
+        const i = comptime f.info().?;
+        const names = @typeInfo(T).@"struct".field_names;
+        const types = @typeInfo(T).@"struct".field_types;
+        const channels: []const u8, const bits: [4]u8 = comptime switch (i.layout) {
+            .unpacked => |u| .{ u.channels, @as([4]u8, @splat(u.bytes * 8)) },
+            .packed_ => |p| blk: {
+                var b: [4]u8 = @splat(0);
+                for (p.bits, 0..) |x, k| b[k] = x;
+                break :blk .{ p.channels, b };
+            },
+            else => unreachable,
+        };
+        try testing.expectEqual(channels.len, names.len);
+        inline for (names, types, 0..) |name, F, n| {
+            try testing.expectEqualStrings(channels[n .. n + 1], name);
+            try testing.expectEqual(bits[n], @bitSizeOf(F));
+            switch (i.numeric) {
+                .sfloat, .ufloat => try testing.expect(@typeInfo(F) == .float),
+                .snorm, .sint => try testing.expectEqual(.signed, @typeInfo(F).int.signedness),
+                else => try testing.expectEqual(.unsigned, @typeInfo(F).int.signedness),
+            }
         }
     }
-    try testing.expectEqual(Format.bc1_rgba_unorm, Format.fromDxgi(.bc1_typeless).?);
-    try testing.expectEqual(Format.r16_sfloat, Format.fromDxgi(.r16_typeless).?);
-    try testing.expectEqual(null, Format.fromDxgi(.nv12));
-    try testing.expectEqual(Format.astc_10x6_sfloat, Format.fromVulkan(1000066009).?);
-    try testing.expectEqual(Format.astc_12x12_srgb, Format.fromVulkan(184).?);
-}
+};
 
-test "an unnamed format has no info, size or other numbers" {
-    const f: Format = @fromBackingInt(200);
-    try testing.expectEqual(null, f.info());
-    try testing.expectEqual(null, f.block());
-    try testing.expectEqual(0, f.imageSize(.{ .width = 4, .height = 4 }));
-    try testing.expect(!f.isCompressed() and !f.isSrgb());
-    try testing.expectEqual(null, f.toDxgi());
-    try testing.expectEqual(null, f.toVulkan());
-}
-
-/// `T`'s fields are the layout's channels, in its order, each as wide and of the kind its numbers say.
-fn expectTexelMatches(comptime f: Format, comptime T: type) !void {
-    // Packed floats convert through their own code
-    if (@hasDecl(T, "Unpacked")) return;
-    const i = comptime f.info().?;
-    const names = @typeInfo(T).@"struct".field_names;
-    const types = @typeInfo(T).@"struct".field_types;
-    const channels: []const u8, const bits: [4]u8 = comptime switch (i.layout) {
-        .unpacked => |u| .{ u.channels, @as([4]u8, @splat(u.bytes * 8)) },
-        .packed_ => |p| blk: {
-            var b: [4]u8 = @splat(0);
-            for (p.bits, 0..) |x, k| b[k] = x;
-            break :blk .{ p.channels, b };
-        },
-        else => unreachable,
-    };
-    try testing.expectEqual(channels.len, names.len);
-    inline for (names, types, 0..) |name, F, n| {
-        try testing.expectEqualStrings(channels[n .. n + 1], name);
-        try testing.expectEqual(bits[n], @bitSizeOf(F));
-        switch (i.numeric) {
-            .sfloat, .ufloat => try testing.expect(@typeInfo(F) == .float),
-            .snorm, .sint => try testing.expectEqual(.signed, @typeInfo(F).int.signedness),
-            else => try testing.expectEqual(.unsigned, @typeInfo(F).int.signedness),
-        }
-    }
+test {
+    _ = tests;
 }

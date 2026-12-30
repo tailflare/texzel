@@ -238,8 +238,14 @@ pub const Pick = struct {
     }
 };
 
-test "file types come from extensions, in any case" {
-    try std.testing.expectEqual(FileType{ .texture = .ktx2 }, FileType.of("a/b.KTX2").?);
-    try std.testing.expectEqual(FileType{ .image = .exr }, FileType.of("sky.exr").?);
-    try std.testing.expectEqual(null, FileType.of("photo.jpg"));
+const tests = struct {
+    test "file types come from extensions, in any case" {
+        try std.testing.expectEqual(FileType{ .texture = .ktx2 }, FileType.of("a/b.KTX2").?);
+        try std.testing.expectEqual(FileType{ .image = .exr }, FileType.of("sky.exr").?);
+        try std.testing.expectEqual(null, FileType.of("photo.jpg"));
+    }
+};
+
+test {
+    _ = tests;
 }

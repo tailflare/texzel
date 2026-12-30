@@ -207,41 +207,47 @@ fn packedLevels(shape: Shape, order: Order) [max_levels]usize {
     return at;
 }
 
-const testing = std.testing;
+const tests = struct {
+    const testing = std.testing;
 
-test "surfaces are found in either order" {
-    const shape: Shape = .{ .format = .r8_unorm, .width = 4, .height = 2, .levels = 3, .layers = 2 };
-    try testing.expectEqual(8 + 2 + 1, shape.itemSize());
-    var bytes: [22]u8 = undefined;
-    for (&bytes, 0..) |*b, i| b.* = @intCast(i);
+    test "surfaces are found in either order" {
+        const shape: Shape = .{ .format = .r8_unorm, .width = 4, .height = 2, .levels = 3, .layers = 2 };
+        try testing.expectEqual(8 + 2 + 1, shape.itemSize());
+        var bytes: [22]u8 = undefined;
+        for (&bytes, 0..) |*b, i| b.* = @intCast(i);
 
-    // Level 0 of both items, then level 1 of both, then 2
-    const by_level = try Texture.view(shape, .level_major, &bytes);
-    try testing.expectEqual(8, (try by_level.surface(1, 0))[0]);
-    try testing.expectEqual(18, (try by_level.surface(1, 1))[0]);
-    try testing.expectEqual(21, (try by_level.surface(1, 2))[0]);
-    try testing.expectEqual(4, (try by_level.levelData(1)).len);
+        // Level 0 of both items, then level 1 of both, then 2
+        const by_level = try Texture.view(shape, .level_major, &bytes);
+        try testing.expectEqual(8, (try by_level.surface(1, 0))[0]);
+        try testing.expectEqual(18, (try by_level.surface(1, 1))[0]);
+        try testing.expectEqual(21, (try by_level.surface(1, 2))[0]);
+        try testing.expectEqual(4, (try by_level.levelData(1)).len);
 
-    // Every level of item 0, then of item 1
-    const by_item = try Texture.view(shape, .item_major, &bytes);
-    try testing.expectEqual(11, (try by_item.surface(1, 0))[0]);
-    try testing.expectEqual(8, (try by_item.surface(0, 1))[0]);
-    try testing.expectEqual(21, (try by_item.surface(1, 2))[0]);
-    try testing.expectError(error.OutOfRange, by_item.surface(2, 0));
-    try testing.expectError(error.OutOfRange, by_item.levelData(0));
-    try testing.expectError(error.TruncatedData, Texture.view(shape, .item_major, bytes[0..21]));
-}
+        // Every level of item 0, then of item 1
+        const by_item = try Texture.view(shape, .item_major, &bytes);
+        try testing.expectEqual(11, (try by_item.surface(1, 0))[0]);
+        try testing.expectEqual(8, (try by_item.surface(0, 1))[0]);
+        try testing.expectEqual(21, (try by_item.surface(1, 2))[0]);
+        try testing.expectError(error.OutOfRange, by_item.surface(2, 0));
+        try testing.expectError(error.OutOfRange, by_item.levelData(0));
+        try testing.expectError(error.TruncatedData, Texture.view(shape, .item_major, bytes[0..21]));
+    }
 
-test "shapes that don't go together are refused" {
-    const bad = [_]Shape{
-        .{ .format = .r8_unorm, .width = 4, .height = 4, .levels = 4 },
-        .{ .format = .r8_unorm, .width = 4, .height = 2, .cube = true },
-        .{ .format = .r8_unorm, .width = 4, .height = 4, .depth = 2 },
-        .{ .format = .r8_unorm, .width = 4, .height = 2, .dimension = .texture1d },
-        .{ .format = .r8_unorm, .width = 0 },
-        .{ .format = .r32g32b32a32_sfloat, .width = 1 << 31, .height = 1 << 31, .layers = 1 << 31 },
-    };
-    for (bad) |s| try testing.expectError(error.InvalidShape, s.check());
-    // A volume's depth counts toward its levels
-    try (Shape{ .format = .r8_unorm, .width = 2, .height = 2, .depth = 8, .levels = 4, .dimension = .texture3d }).check();
+    test "shapes that don't go together are refused" {
+        const bad = [_]Shape{
+            .{ .format = .r8_unorm, .width = 4, .height = 4, .levels = 4 },
+            .{ .format = .r8_unorm, .width = 4, .height = 2, .cube = true },
+            .{ .format = .r8_unorm, .width = 4, .height = 4, .depth = 2 },
+            .{ .format = .r8_unorm, .width = 4, .height = 2, .dimension = .texture1d },
+            .{ .format = .r8_unorm, .width = 0 },
+            .{ .format = .r32g32b32a32_sfloat, .width = 1 << 31, .height = 1 << 31, .layers = 1 << 31 },
+        };
+        for (bad) |s| try testing.expectError(error.InvalidShape, s.check());
+        // A volume's depth counts toward its levels
+        try (Shape{ .format = .r8_unorm, .width = 2, .height = 2, .depth = 8, .levels = 4, .dimension = .texture3d }).check();
+    }
+};
+
+test {
+    _ = tests;
 }

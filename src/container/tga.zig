@@ -217,58 +217,64 @@ fn runAt(row: []const RGBA8U, i: usize) usize {
     return end - i;
 }
 
-const testing = std.testing;
+const tests = struct {
+    const testing = std.testing;
 
-test "every kind reads back" {
-    var pixels: [131 * 3]RGBA8U = undefined;
-    // Runs longer than a packet, runs of 2, and bits with none
-    for (&pixels, 0..) |*p, i| {
-        const v: u8 = if (i < 200) 9 else if (i % 4 < 2) 50 else @intCast(i % 256);
-        p.* = .{ .r = v, .g = v +% 1, .b = v +% 2 };
+    test "every kind reads back" {
+        var pixels: [131 * 3]RGBA8U = undefined;
+        // Runs longer than a packet, runs of 2, and bits with none
+        for (&pixels, 0..) |*p, i| {
+            const v: u8 = if (i < 200) 9 else if (i % 4 < 2) 50 else @intCast(i % 256);
+            p.* = .{ .r = v, .g = v +% 1, .b = v +% 2 };
+        }
+        for ([_]bool{ false, true }) |alpha| for ([_]bool{ false, true }) |rle| {
+            if (alpha) pixels[5].a = 0;
+            const image = try RawImageData(RGBA8U).initFromBuffer(testing.allocator, .{ .width = 131, .height = 3 }, std.mem.sliceAsBytes(&pixels));
+            defer image.deinit();
+            const file = try encode(testing.allocator, image, .{ .rle = rle });
+            defer testing.allocator.free(file);
+            try testing.expect(looksLike(file));
+            if (rle) try testing.expect(file.len < 18 + pixels.len * 3);
+            const back = try decode(testing.allocator, file, .{});
+            defer back.deinit();
+            try testing.expectEqualSlices(RGBA8U, &pixels, back.data);
+        };
     }
-    for ([_]bool{ false, true }) |alpha| for ([_]bool{ false, true }) |rle| {
-        if (alpha) pixels[5].a = 0;
-        const image = try RawImageData(RGBA8U).initFromBuffer(testing.allocator, .{ .width = 131, .height = 3 }, std.mem.sliceAsBytes(&pixels));
+
+    test "bottom up, right to left, gray, 16 bit and color mapped" {
+        // 2 by 2 gray and alpha from the bottom right corner
+        const gray = [_]u8{ 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 2, 0, 16, 0x18 } ++ [_]u8{ 1, 10, 2, 20, 3, 30, 4, 40 };
+        const a = try decode(testing.allocator, &gray, .{});
+        defer a.deinit();
+        try testing.expectEqualSlices(u8, &.{ 4, 4, 4, 40, 3, 3, 3, 30, 2, 2, 2, 20, 1, 1, 1, 10 }, a.asBuffer());
+
+        // 1 by 2, 16 bit 5:5:5, top down: red, then green with its top bit set
+        const sixteen = [_]u8{ 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 2, 0, 16, 0x20 } ++ [_]u8{ 0x00, 0x7c, 0xe0, 0x83 };
+        const b = try decode(testing.allocator, &sixteen, .{});
+        defer b.deinit();
+        try testing.expectEqualSlices(RGBA8U, &.{ .{ .r = 255 }, .{ .g = 255 } }, b.data);
+
+        // A 24 bit map starting at 5 and an RLE run of its second entry, with an image ID to skip
+        const mapped = [_]u8{ 2, 1, 9, 5, 0, 2, 0, 24, 0, 0, 0, 0, 3, 0, 1, 0, 8, 0x20 } ++ [_]u8{ 'h', 'i' } ++ [_]u8{ 1, 2, 3, 4, 5, 6 } ++ [_]u8{ 0x82, 6 };
+        const c = try decode(testing.allocator, &mapped, .{});
+        defer c.deinit();
+        try testing.expectEqualSlices(RGBA8U, &@as([3]RGBA8U, @splat(.{ .r = 6, .g = 5, .b = 4 })), c.data);
+    }
+
+    test "bad files are refused" {
+        var pixels = [_]RGBA8U{ .{ .r = 1, .a = 2 }, .{ .r = 1, .a = 2 }, .{ .g = 3, .a = 4 } };
+        const image = try RawImageData(RGBA8U).initFromBuffer(testing.allocator, .{ .width = 3, .height = 1 }, std.mem.sliceAsBytes(&pixels));
         defer image.deinit();
-        const file = try encode(testing.allocator, image, .{ .rle = rle });
+        const file = try encode(testing.allocator, image, .{});
         defer testing.allocator.free(file);
-        try testing.expect(looksLike(file));
-        if (rle) try testing.expect(file.len < 18 + pixels.len * 3);
-        const back = try decode(testing.allocator, file, .{});
-        defer back.deinit();
-        try testing.expectEqualSlices(RGBA8U, &pixels, back.data);
-    };
-}
+        // The footer's not needed
+        for (0..file.len - 26) |len| try testing.expectError(error.InvalidImage, decode(testing.allocator, file[0..len], .{}));
+        try testing.expectError(error.TooBig, decode(testing.allocator, file, .{ .max_side = 2 }));
+        try testing.expect(!looksLike("not an image at all"));
+        try testing.expect(!looksLike("\xff\xd8\xff\xe0 JPEG and then some"));
+    }
+};
 
-test "bottom up, right to left, gray, 16 bit and color mapped" {
-    // 2 by 2 gray and alpha from the bottom right corner
-    const gray = [_]u8{ 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 2, 0, 16, 0x18 } ++ [_]u8{ 1, 10, 2, 20, 3, 30, 4, 40 };
-    const a = try decode(testing.allocator, &gray, .{});
-    defer a.deinit();
-    try testing.expectEqualSlices(u8, &.{ 4, 4, 4, 40, 3, 3, 3, 30, 2, 2, 2, 20, 1, 1, 1, 10 }, a.asBuffer());
-
-    // 1 by 2, 16 bit 5:5:5, top down: red, then green with its top bit set
-    const sixteen = [_]u8{ 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 2, 0, 16, 0x20 } ++ [_]u8{ 0x00, 0x7c, 0xe0, 0x83 };
-    const b = try decode(testing.allocator, &sixteen, .{});
-    defer b.deinit();
-    try testing.expectEqualSlices(RGBA8U, &.{ .{ .r = 255 }, .{ .g = 255 } }, b.data);
-
-    // A 24 bit map starting at 5 and an RLE run of its second entry, with an image ID to skip
-    const mapped = [_]u8{ 2, 1, 9, 5, 0, 2, 0, 24, 0, 0, 0, 0, 3, 0, 1, 0, 8, 0x20 } ++ [_]u8{ 'h', 'i' } ++ [_]u8{ 1, 2, 3, 4, 5, 6 } ++ [_]u8{ 0x82, 6 };
-    const c = try decode(testing.allocator, &mapped, .{});
-    defer c.deinit();
-    try testing.expectEqualSlices(RGBA8U, &@as([3]RGBA8U, @splat(.{ .r = 6, .g = 5, .b = 4 })), c.data);
-}
-
-test "bad files are refused" {
-    var pixels = [_]RGBA8U{ .{ .r = 1, .a = 2 }, .{ .r = 1, .a = 2 }, .{ .g = 3, .a = 4 } };
-    const image = try RawImageData(RGBA8U).initFromBuffer(testing.allocator, .{ .width = 3, .height = 1 }, std.mem.sliceAsBytes(&pixels));
-    defer image.deinit();
-    const file = try encode(testing.allocator, image, .{});
-    defer testing.allocator.free(file);
-    // The footer's not needed
-    for (0..file.len - 26) |len| try testing.expectError(error.InvalidImage, decode(testing.allocator, file[0..len], .{}));
-    try testing.expectError(error.TooBig, decode(testing.allocator, file, .{ .max_side = 2 }));
-    try testing.expect(!looksLike("not an image at all"));
-    try testing.expect(!looksLike("\xff\xd8\xff\xe0 JPEG and then some"));
+test {
+    _ = tests;
 }

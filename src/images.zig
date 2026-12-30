@@ -354,153 +354,159 @@ fn across(face: u3, x: u32, y: u32, dx: i32, dy: i32, n: u32) struct { face: u3,
     return .{ .face = to, .x = texel.of(u, n), .y = texel.of(v, n) };
 }
 
-const testing = std.testing;
-const pf = @import("pixel_formats.zig");
-const dds = @import("container/dds.zig");
-const ktx2 = @import("container/ktx2.zig");
+const tests = struct {
+    const testing = std.testing;
+    const pf = @import("pixel_formats.zig");
+    const dds = @import("container/dds.zig");
+    const ktx2 = @import("container/ktx2.zig");
 
-test "a cube made from six faces keeps each face's colour down its mips, through DDS" {
-    const gpa = testing.allocator;
-    const colours = [6]pf.RGBA8U{ .{ .r = 255 }, .{ .g = 255 }, .{ .b = 255 }, .{ .r = 255, .g = 255 }, .{ .g = 255, .b = 255 }, .{ .r = 255, .b = 255 } };
-    var faces = try Images(pf.RGBA8U).init(gpa, .{ .format = .bc1_rgba_srgb, .width = 8, .height = 8, .cube = true });
-    defer faces.deinit();
-    for (colours, 0..) |c, face| @memset(faces.get(face, 0).data, c);
+    test "a cube made from six faces keeps each face's colour down its mips, through DDS" {
+        const gpa = testing.allocator;
+        const colours = [6]pf.RGBA8U{ .{ .r = 255 }, .{ .g = 255 }, .{ .b = 255 }, .{ .r = 255, .g = 255 }, .{ .g = 255, .b = 255 }, .{ .r = 255, .b = 255 } };
+        var faces = try Images(pf.RGBA8U).init(gpa, .{ .format = .bc1_rgba_srgb, .width = 8, .height = 8, .cube = true });
+        defer faces.deinit();
+        for (colours, 0..) |c, face| @memset(faces.get(face, 0).data, c);
 
-    var mipped = try generateMips(gpa, pf.RGBA8U, faces, .{ .cube_edges = false });
-    defer mipped.deinit();
-    try testing.expectEqual(4, mipped.shape.levels);
-    var texture = try encodeTexture(gpa, pf.RGBA8U, mipped, .bc1_rgba_srgb, .item_major, .{});
-    defer texture.deinit();
+        var mipped = try generateMips(gpa, pf.RGBA8U, faces, .{ .cube_edges = false });
+        defer mipped.deinit();
+        try testing.expectEqual(4, mipped.shape.levels);
+        var texture = try encodeTexture(gpa, pf.RGBA8U, mipped, .bc1_rgba_srgb, .item_major, .{});
+        defer texture.deinit();
 
-    var file: std.Io.Writer.Allocating = .init(gpa);
-    defer file.deinit();
-    try dds.write(&file.writer, texture, .{});
-    var back = try decodeTexture(gpa, pf.RGBA8U, try dds.parse(file.written(), .{}), null);
-    defer back.deinit();
-    for (colours, 0..) |c, face| for (0..4) |level| {
-        const image = back.get(face, @intCast(level));
-        try testing.expectEqual(@as(u32, 8) >> @intCast(level), image.dimensions.width);
-        for (image.data) |t| try testing.expectEqual(c, t);
-    };
-}
-
-test "a block compressed volume encodes slice by slice, and its mips shrink in depth" {
-    const gpa = testing.allocator;
-    // 4 x 4 x 4, each slice one grey
-    var slices = try Images(pf.RGBA8U).init(gpa, .{ .format = .bc7_unorm, .width = 4, .height = 4, .depth = 4, .dimension = .texture3d });
-    defer slices.deinit();
-    const volume = slices.get(0, 0);
-    for (volume.data, 0..) |*t, i| {
-        const v: u8 = @intCast(i / 16 * 80);
-        t.* = .{ .r = v, .g = v, .b = v };
+        var file: std.Io.Writer.Allocating = .init(gpa);
+        defer file.deinit();
+        try dds.write(&file.writer, texture, .{});
+        var back = try decodeTexture(gpa, pf.RGBA8U, try dds.parse(file.written(), .{}), null);
+        defer back.deinit();
+        for (colours, 0..) |c, face| for (0..4) |level| {
+            const image = back.get(face, @intCast(level));
+            try testing.expectEqual(@as(u32, 8) >> @intCast(level), image.dimensions.width);
+            for (image.data) |t| try testing.expectEqual(c, t);
+        };
     }
-    var texture = try encodeTexture(gpa, pf.RGBA8U, slices, .bc7_unorm, .level_major, .{});
-    defer texture.deinit();
-    try testing.expectEqual(4 * 16, texture.data.len);
 
-    var mipped = try regenerateMips(gpa, texture, .{});
-    defer mipped.deinit();
-    try testing.expectEqual(3, mipped.shape.levels);
-    try testing.expectEqualSlices(u8, texture.data, try mipped.surface(0, 0));
-    // 2 x 2 x 2 then 1 x 1 x 1, each a block per slice
-    try testing.expectEqual(2 * 16, (try mipped.surface(0, 1)).len);
-    try testing.expectEqual(16, (try mipped.surface(0, 2)).len);
+    test "a block compressed volume encodes slice by slice, and its mips shrink in depth" {
+        const gpa = testing.allocator;
+        // 4 x 4 x 4, each slice one grey
+        var slices = try Images(pf.RGBA8U).init(gpa, .{ .format = .bc7_unorm, .width = 4, .height = 4, .depth = 4, .dimension = .texture3d });
+        defer slices.deinit();
+        const volume = slices.get(0, 0);
+        for (volume.data, 0..) |*t, i| {
+            const v: u8 = @intCast(i / 16 * 80);
+            t.* = .{ .r = v, .g = v, .b = v };
+        }
+        var texture = try encodeTexture(gpa, pf.RGBA8U, slices, .bc7_unorm, .level_major, .{});
+        defer texture.deinit();
+        try testing.expectEqual(4 * 16, texture.data.len);
 
-    var file: std.Io.Writer.Allocating = .init(gpa);
-    defer file.deinit();
-    try ktx2.write(gpa, &file.writer, mipped, .{});
-    var parsed = try ktx2.parse(gpa, file.written(), .{});
-    defer parsed.deinit();
-    var back = try decodeTexture(gpa, pf.RGBA8U, parsed, null);
-    defer back.deinit();
-    // Slices 0 and 1 average to 40, 2 and 3 to 200, all four to 120
-    const half = back.get(0, 1);
-    try testing.expectEqual(2, half.dimensions.depth);
-    try testing.expect(@abs(@as(i16, half.data[0].r) - 40) <= 2);
-    try testing.expect(@abs(@as(i16, half.data[4].r) - 200) <= 2);
-    try testing.expect(@abs(@as(i16, back.get(0, 2).data[0].r) - 120) <= 2);
-}
+        var mipped = try regenerateMips(gpa, texture, .{});
+        defer mipped.deinit();
+        try testing.expectEqual(3, mipped.shape.levels);
+        try testing.expectEqualSlices(u8, texture.data, try mipped.surface(0, 0));
+        // 2 x 2 x 2 then 1 x 1 x 1, each a block per slice
+        try testing.expectEqual(2 * 16, (try mipped.surface(0, 1)).len);
+        try testing.expectEqual(16, (try mipped.surface(0, 2)).len);
 
-test "each array layer gets its own chain, and sRGB ones average in linear light" {
-    const gpa = testing.allocator;
-    const shape: Shape = .{ .format = .r8g8b8a8_srgb, .width = 2, .height = 1, .layers = 2 };
-    var layers = try Images(pf.RGBA8U).init(gpa, shape);
-    defer layers.deinit();
-    // Black and white in layer 0, all white in layer 1
-    layers.get(0, 0).data[0] = .{};
-    layers.get(0, 0).data[1] = .{ .r = 255, .g = 255, .b = 255 };
-    @memset(layers.get(1, 0).data, .{ .r = 255, .g = 255, .b = 255 });
-    var texture = try encodeTexture(gpa, pf.RGBA8U, layers, shape.format, .level_major, .{});
-    defer texture.deinit();
+        var file: std.Io.Writer.Allocating = .init(gpa);
+        defer file.deinit();
+        try ktx2.write(gpa, &file.writer, mipped, .{});
+        var parsed = try ktx2.parse(gpa, file.written(), .{});
+        defer parsed.deinit();
+        var back = try decodeTexture(gpa, pf.RGBA8U, parsed, null);
+        defer back.deinit();
+        // Slices 0 and 1 average to 40, 2 and 3 to 200, all four to 120
+        const half = back.get(0, 1);
+        try testing.expectEqual(2, half.dimensions.depth);
+        try testing.expect(@abs(@as(i16, half.data[0].r) - 40) <= 2);
+        try testing.expect(@abs(@as(i16, half.data[4].r) - 200) <= 2);
+        try testing.expect(@abs(@as(i16, back.get(0, 2).data[0].r) - 120) <= 2);
+    }
 
-    var mipped = try regenerateMips(gpa, texture, .{});
-    defer mipped.deinit();
-    try testing.expectEqualSlices(u8, &.{ 188, 188, 188, 255 }, try mipped.surface(0, 1));
-    try testing.expectEqualSlices(u8, &.{ 255, 255, 255, 255 }, try mipped.surface(1, 1));
-    // Asked as plain values, they average as numbers
-    var plain = try regenerateMips(gpa, texture, .{ .srgb = false });
-    defer plain.deinit();
-    try testing.expectEqual(128, (try plain.surface(0, 1))[0]);
-}
+    test "each array layer gets its own chain, and sRGB ones average in linear light" {
+        const gpa = testing.allocator;
+        const shape: Shape = .{ .format = .r8g8b8a8_srgb, .width = 2, .height = 1, .layers = 2 };
+        var layers = try Images(pf.RGBA8U).init(gpa, shape);
+        defer layers.deinit();
+        // Black and white in layer 0, all white in layer 1
+        layers.get(0, 0).data[0] = .{};
+        layers.get(0, 0).data[1] = .{ .r = 255, .g = 255, .b = 255 };
+        @memset(layers.get(1, 0).data, .{ .r = 255, .g = 255, .b = 255 });
+        var texture = try encodeTexture(gpa, pf.RGBA8U, layers, shape.format, .level_major, .{});
+        defer texture.deinit();
 
-test "cube faces meet at the same colour along every edge and corner" {
-    const gpa = testing.allocator;
-    var faces = try Images(RGBA32F).init(gpa, .{ .format = .r32g32b32a32_sfloat, .width = 8, .height = 8, .cube = true });
-    defer faces.deinit();
-    for (0..6) |face| @memset(faces.get(face, 0).data, .{ .r = @floatFromInt(face), .a = 1 });
-    var mipped = try generateMips(gpa, RGBA32F, faces, .{});
-    defer mipped.deinit();
+        var mipped = try regenerateMips(gpa, texture, .{});
+        defer mipped.deinit();
+        try testing.expectEqualSlices(u8, &.{ 188, 188, 188, 255 }, try mipped.surface(0, 1));
+        try testing.expectEqualSlices(u8, &.{ 255, 255, 255, 255 }, try mipped.surface(1, 1));
+        // Asked as plain values, they average as numbers
+        var plain = try regenerateMips(gpa, texture, .{ .srgb = false });
+        defer plain.deinit();
+        try testing.expectEqual(128, (try plain.surface(0, 1))[0]);
+    }
 
-    // At 4 x 4 every edge texel matches the one across the edge, and the middle keeps its face's colour
-    const n = 4;
-    for (0..6) |face| for (0..n) |y| for (0..n) |x| {
-        const here = mipped.get(face, 1).data[y * n + x];
-        if (x == 1 or x == 2) if (y == 1 or y == 2) {
-            try testing.expectEqual(@as(f32, @floatFromInt(face)), here.r);
-            continue;
+    test "cube faces meet at the same colour along every edge and corner" {
+        const gpa = testing.allocator;
+        var faces = try Images(RGBA32F).init(gpa, .{ .format = .r32g32b32a32_sfloat, .width = 8, .height = 8, .cube = true });
+        defer faces.deinit();
+        for (0..6) |face| @memset(faces.get(face, 0).data, .{ .r = @floatFromInt(face), .a = 1 });
+        var mipped = try generateMips(gpa, RGBA32F, faces, .{});
+        defer mipped.deinit();
+
+        // At 4 x 4 every edge texel matches the one across the edge, and the middle keeps its face's colour
+        const n = 4;
+        for (0..6) |face| for (0..n) |y| for (0..n) |x| {
+            const here = mipped.get(face, 1).data[y * n + x];
+            if (x == 1 or x == 2) if (y == 1 or y == 2) {
+                try testing.expectEqual(@as(f32, @floatFromInt(face)), here.r);
+                continue;
+            };
+            const sides = [_]struct { bool, i32, i32 }{ .{ x == 0, -1, 0 }, .{ x == n - 1, 1, 0 }, .{ y == 0, 0, -1 }, .{ y == n - 1, 0, 1 } };
+            for (sides) |side| if (side[0]) {
+                const at = across(@intCast(face), @intCast(x), @intCast(y), side[1], side[2], n);
+                try testing.expect(at.face != face);
+                try testing.expectApproxEqAbs(here.r, mipped.get(at.face, 1).data[at.y * n + at.x].r, 1e-5);
+            };
         };
-        const sides = [_]struct { bool, i32, i32 }{ .{ x == 0, -1, 0 }, .{ x == n - 1, 1, 0 }, .{ y == 0, 0, -1 }, .{ y == n - 1, 0, 1 } };
-        for (sides) |side| if (side[0]) {
-            const at = across(@intCast(face), @intCast(x), @intCast(y), side[1], side[2], n);
-            try testing.expect(at.face != face);
-            try testing.expectApproxEqAbs(here.r, mipped.get(at.face, 1).data[at.y * n + at.x].r, 1e-5);
-        };
-    };
-    // Edges between +X (0) and +Y (2) are their average, corners of three faces theirs
-    try testing.expectApproxEqAbs(1, mipped.get(0, 1).data[1].r, 1e-5);
-    try testing.expectApproxEqAbs(2, mipped.get(0, 1).data[0].r, 1e-5);
-    // At 1 x 1 all six are one colour
-    for (0..6) |face| try testing.expectApproxEqAbs(2.5, mipped.get(face, 3).data[0].r, 1e-5);
-}
+        // Edges between +X (0) and +Y (2) are their average, corners of three faces theirs
+        try testing.expectApproxEqAbs(1, mipped.get(0, 1).data[1].r, 1e-5);
+        try testing.expectApproxEqAbs(2, mipped.get(0, 1).data[0].r, 1e-5);
+        // At 1 x 1 all six are one colour
+        for (0..6) |face| try testing.expectApproxEqAbs(2.5, mipped.get(face, 3).data[0].r, 1e-5);
+    }
 
-test "converting a texture keeps its shape and pixels" {
-    const gpa = testing.allocator;
-    const shape: Shape = .{ .format = .r8g8b8a8_unorm, .width = 4, .height = 4, .levels = 3, .layers = 2 };
-    var images = try Images(pf.RGBA8U).init(gpa, shape);
-    defer images.deinit();
-    for (images.images, 0..) |image, i| @memset(image.data, .{ .r = @intCast(i * 20), .g = 100, .b = 200, .a = 255 });
-    var texture = try encodeTexture(gpa, pf.RGBA8U, images, shape.format, .level_major, .{});
-    defer texture.deinit();
+    test "converting a texture keeps its shape and pixels" {
+        const gpa = testing.allocator;
+        const shape: Shape = .{ .format = .r8g8b8a8_unorm, .width = 4, .height = 4, .levels = 3, .layers = 2 };
+        var images = try Images(pf.RGBA8U).init(gpa, shape);
+        defer images.deinit();
+        for (images.images, 0..) |image, i| @memset(image.data, .{ .r = @intCast(i * 20), .g = 100, .b = 200, .a = 255 });
+        var texture = try encodeTexture(gpa, pf.RGBA8U, images, shape.format, .level_major, .{});
+        defer texture.deinit();
 
-    var wide = try convertTexture(gpa, texture, .r16g16b16a16_unorm, .item_major, .{});
-    defer wide.deinit();
-    try testing.expectEqual(tex.Order.item_major, wide.order);
-    var back = try convertTexture(gpa, wide, .r8g8b8a8_unorm, .level_major, .{});
-    defer back.deinit();
-    try testing.expectEqualSlices(u8, texture.data, back.data);
-}
+        var wide = try convertTexture(gpa, texture, .r16g16b16a16_unorm, .item_major, .{});
+        defer wide.deinit();
+        try testing.expectEqual(tex.Order.item_major, wide.order);
+        var back = try convertTexture(gpa, wide, .r8g8b8a8_unorm, .level_major, .{});
+        defer back.deinit();
+        try testing.expectEqualSlices(u8, texture.data, back.data);
+    }
 
-test "premultiplying and back keeps colour where alpha's over 0" {
-    const gpa = testing.allocator;
-    var images = try Images(RGBA32F).init(gpa, .{ .format = .r32g32b32a32_sfloat, .width = 2, .height = 1 });
-    defer images.deinit();
-    const image = images.get(0, 0);
-    image.data[0] = .{ .r = 1, .g = 0.5, .b = 0.25, .a = 0.5 };
-    image.data[1] = .{ .r = 1, .a = 0 };
-    try images.premultiply();
-    try testing.expectEqual(.premultiplied, images.shape.alpha);
-    try testing.expectEqual(RGBA32F{ .r = 0.5, .g = 0.25, .b = 0.125, .a = 0.5 }, image.data[0]);
-    try testing.expectEqual(RGBA32F{ .a = 0 }, image.data[1]);
-    try images.unpremultiply();
-    try testing.expectEqual(RGBA32F{ .r = 1, .g = 0.5, .b = 0.25, .a = 0.5 }, image.data[0]);
+    test "premultiplying and back keeps colour where alpha's over 0" {
+        const gpa = testing.allocator;
+        var images = try Images(RGBA32F).init(gpa, .{ .format = .r32g32b32a32_sfloat, .width = 2, .height = 1 });
+        defer images.deinit();
+        const image = images.get(0, 0);
+        image.data[0] = .{ .r = 1, .g = 0.5, .b = 0.25, .a = 0.5 };
+        image.data[1] = .{ .r = 1, .a = 0 };
+        try images.premultiply();
+        try testing.expectEqual(.premultiplied, images.shape.alpha);
+        try testing.expectEqual(RGBA32F{ .r = 0.5, .g = 0.25, .b = 0.125, .a = 0.5 }, image.data[0]);
+        try testing.expectEqual(RGBA32F{ .a = 0 }, image.data[1]);
+        try images.unpremultiply();
+        try testing.expectEqual(RGBA32F{ .r = 1, .g = 0.5, .b = 0.25, .a = 0.5 }, image.data[0]);
+    }
+};
+
+test {
+    _ = tests;
 }

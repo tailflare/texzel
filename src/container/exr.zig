@@ -457,113 +457,119 @@ const Zip = struct {
     }
 };
 
-const testing = std.testing;
-const pixel_formats = @import("../pixel_formats.zig");
-const RGBA32F = extern struct { r: f32 = 0, g: f32 = 0, b: f32 = 0, a: f32 = 1 };
+const tests = struct {
+    const testing = std.testing;
+    const pixel_formats = @import("../pixel_formats.zig");
+    const RGBA32F = extern struct { r: f32 = 0, g: f32 = 0, b: f32 = 0, a: f32 = 1 };
 
-test "every kind of file reads back" {
-    // Over a ZIP block, so the last one's short, and odd sized
-    const width = 5;
-    const height = 21;
-    var pixels: [width * height]RGBA32F = undefined;
-    for (&pixels, 0..) |*p, i| {
-        const f: f32 = @floatFromInt(i);
-        p.* = .{ .r = f / 10, .g = -f / 100, .b = f * 3, .a = f / 105 };
-    }
-    pixels[7].r = 100000;
-    const image = try RawImageData(RGBA32F).initFromBuffer(testing.allocator, .{ .width = width, .height = height }, std.mem.sliceAsBytes(&pixels));
-    defer image.deinit();
-
-    for ([_]bool{ false, true }) |alpha| for ([_]bool{ false, true }) |full| for (std.enums.values(Compression)) |compression| {
-        const file = try encode(testing.allocator, RGBA32F, image, .{ .alpha = alpha, .float = full, .compression = compression });
-        defer testing.allocator.free(file);
-        const back = try decode(testing.allocator, RGBA32F, file, .{});
-        defer back.deinit();
-        try testing.expectEqual(image.dimensions, back.dimensions);
-        for (pixels, back.data) |want, got| {
-            inline for (.{ "r", "g", "b", "a" }) |c| {
-                var v: f32 = @field(want, c);
-                if (!full) v = @floatCast(@as(f16, @floatCast(std.math.clamp(v, -65504, 65504))));
-                if (!alpha and c[0] == 'a') v = 1;
-                try testing.expectEqual(v, @field(got, c));
-            }
+    test "every kind of file reads back" {
+        // Over a ZIP block, so the last one's short, and odd sized
+        const width = 5;
+        const height = 21;
+        var pixels: [width * height]RGBA32F = undefined;
+        for (&pixels, 0..) |*p, i| {
+            const f: f32 = @floatFromInt(i);
+            p.* = .{ .r = f / 10, .g = -f / 100, .b = f * 3, .a = f / 105 };
         }
-    };
-}
+        pixels[7].r = 100000;
+        const image = try RawImageData(RGBA32F).initFromBuffer(testing.allocator, .{ .width = width, .height = height }, std.mem.sliceAsBytes(&pixels));
+        defer image.deinit();
 
-test "flat frames squeeze down, and ones that won't are kept raw" {
-    var flat: [64 * 16]RGBA32F = @splat(.{ .r = 1, .g = 1, .b = 1 });
-    const image = try RawImageData(RGBA32F).initFromBuffer(testing.allocator, .{ .width = 64, .height = 16 }, std.mem.sliceAsBytes(&flat));
-    defer image.deinit();
-    for ([_]Compression{ .rle, .zips, .zip }) |compression| {
-        const small = try encode(testing.allocator, RGBA32F, image, .{ .compression = compression });
-        defer testing.allocator.free(small);
-        try testing.expect(small.len < 64 * 16 * 6 / 4);
+        for ([_]bool{ false, true }) |alpha| for ([_]bool{ false, true }) |full| for (std.enums.values(Compression)) |compression| {
+            const file = try encode(testing.allocator, RGBA32F, image, .{ .alpha = alpha, .float = full, .compression = compression });
+            defer testing.allocator.free(file);
+            const back = try decode(testing.allocator, RGBA32F, file, .{});
+            defer back.deinit();
+            try testing.expectEqual(image.dimensions, back.dimensions);
+            for (pixels, back.data) |want, got| {
+                inline for (.{ "r", "g", "b", "a" }) |c| {
+                    var v: f32 = @field(want, c);
+                    if (!full) v = @floatCast(@as(f16, @floatCast(std.math.clamp(v, -65504, 65504))));
+                    if (!alpha and c[0] == 'a') v = 1;
+                    try testing.expectEqual(v, @field(got, c));
+                }
+            }
+        };
     }
 
-    // One pixel's too little for anything to win
-    var one = [_]RGBA32F{.{ .r = 0.25, .g = 2, .b = 4 }};
-    const tiny_image = try RawImageData(RGBA32F).initFromBuffer(testing.allocator, .{ .width = 1, .height = 1 }, std.mem.sliceAsBytes(&one));
-    defer tiny_image.deinit();
-    const tiny = try encode(testing.allocator, RGBA32F, tiny_image, .{});
-    defer testing.allocator.free(tiny);
-    // The chunk's size is the raw size, B, G and R as halves
-    try testing.expectEqual(6, std.mem.readInt(i32, tiny[tiny.len - 10 ..][0..4], .little));
-    const back = try decode(testing.allocator, pixel_formats.RGB16F, tiny, .{});
-    defer back.deinit();
-    try testing.expectEqual(pixel_formats.RGB16F{ .r = 0.25, .g = 2, .b = 4 }, back.data[0]);
-}
+    test "flat frames squeeze down, and ones that won't are kept raw" {
+        var flat: [64 * 16]RGBA32F = @splat(.{ .r = 1, .g = 1, .b = 1 });
+        const image = try RawImageData(RGBA32F).initFromBuffer(testing.allocator, .{ .width = 64, .height = 16 }, std.mem.sliceAsBytes(&flat));
+        defer image.deinit();
+        for ([_]Compression{ .rle, .zips, .zip }) |compression| {
+            const small = try encode(testing.allocator, RGBA32F, image, .{ .compression = compression });
+            defer testing.allocator.free(small);
+            try testing.expect(small.len < 64 * 16 * 6 / 4);
+        }
 
-test "a file from elsewhere: offset window, gray, extra channels" {
-    // 2 by 1 at (10, 20), uncompressed, with a half A, a float Y and a uint Z that's skipped
-    var file: std.Io.Writer.Allocating = .init(testing.allocator);
-    defer file.deinit();
-    const w = &file.writer;
-    try w.writeAll(&magic);
-    try w.writeInt(u32, 2, .little);
-    try attribute(w, "channels", "chlist", 3 * 18 + 1);
-    for ([_]struct { u8, PixelType }{ .{ 'A', .half }, .{ 'Y', .float }, .{ 'Z', .uint } }) |c| {
-        try w.writeAll(&.{ c[0], 0 });
-        try w.writeInt(i32, @backingInt(c[1]), .little);
-        try w.writeAll(&.{ 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 });
+        // One pixel's too little for anything to win
+        var one = [_]RGBA32F{.{ .r = 0.25, .g = 2, .b = 4 }};
+        const tiny_image = try RawImageData(RGBA32F).initFromBuffer(testing.allocator, .{ .width = 1, .height = 1 }, std.mem.sliceAsBytes(&one));
+        defer tiny_image.deinit();
+        const tiny = try encode(testing.allocator, RGBA32F, tiny_image, .{});
+        defer testing.allocator.free(tiny);
+        // The chunk's size is the raw size, B, G and R as halves
+        try testing.expectEqual(6, std.mem.readInt(i32, tiny[tiny.len - 10 ..][0..4], .little));
+        const back = try decode(testing.allocator, pixel_formats.RGB16F, tiny, .{});
+        defer back.deinit();
+        try testing.expectEqual(pixel_formats.RGB16F{ .r = 0.25, .g = 2, .b = 4 }, back.data[0]);
     }
-    try w.writeByte(0);
-    try attribute(w, "compression", "compression", 1);
-    try w.writeByte(0);
-    try attribute(w, "dataWindow", "box2i", 16);
-    for ([_]i32{ 10, 20, 11, 20 }) |v| try w.writeInt(i32, v, .little);
-    try w.writeByte(0);
-    const chunk_at = file.written().len + 8;
-    try w.writeInt(u64, chunk_at, .little);
-    try w.writeInt(i32, 20, .little);
-    try w.writeInt(i32, 2 * (2 + 4 + 4), .little);
-    for ([_]f16{ 0.5, 1 }) |v| try w.writeInt(u16, @bitCast(v), .little);
-    for ([_]f32{ 0.25, 3 }) |v| try w.writeInt(u32, @bitCast(v), .little);
-    for ([_]u32{ 7, 8 }) |v| try w.writeInt(u32, v, .little);
 
-    const image = try decode(testing.allocator, RGBA32F, file.written(), .{});
-    defer image.deinit();
-    try testing.expectEqual(2, image.dimensions.width);
-    try testing.expectEqualSlices(RGBA32F, &.{ .{ .r = 0.25, .g = 0.25, .b = 0.25, .a = 0.5 }, .{ .r = 3, .g = 3, .b = 3, .a = 1 } }, image.data);
-    try testing.expectError(error.TooBig, decode(testing.allocator, RGBA32F, file.written(), .{ .max_side = 1 }));
+    test "a file from elsewhere: offset window, gray, extra channels" {
+        // 2 by 1 at (10, 20), uncompressed, with a half A, a float Y and a uint Z that's skipped
+        var file: std.Io.Writer.Allocating = .init(testing.allocator);
+        defer file.deinit();
+        const w = &file.writer;
+        try w.writeAll(&magic);
+        try w.writeInt(u32, 2, .little);
+        try attribute(w, "channels", "chlist", 3 * 18 + 1);
+        for ([_]struct { u8, PixelType }{ .{ 'A', .half }, .{ 'Y', .float }, .{ 'Z', .uint } }) |c| {
+            try w.writeAll(&.{ c[0], 0 });
+            try w.writeInt(i32, @backingInt(c[1]), .little);
+            try w.writeAll(&.{ 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 });
+        }
+        try w.writeByte(0);
+        try attribute(w, "compression", "compression", 1);
+        try w.writeByte(0);
+        try attribute(w, "dataWindow", "box2i", 16);
+        for ([_]i32{ 10, 20, 11, 20 }) |v| try w.writeInt(i32, v, .little);
+        try w.writeByte(0);
+        const chunk_at = file.written().len + 8;
+        try w.writeInt(u64, chunk_at, .little);
+        try w.writeInt(i32, 20, .little);
+        try w.writeInt(i32, 2 * (2 + 4 + 4), .little);
+        for ([_]f16{ 0.5, 1 }) |v| try w.writeInt(u16, @bitCast(v), .little);
+        for ([_]f32{ 0.25, 3 }) |v| try w.writeInt(u32, @bitCast(v), .little);
+        for ([_]u32{ 7, 8 }) |v| try w.writeInt(u32, v, .little);
 
-    // PIZ isn't read, and cutting the file short anywhere is caught
-    const piz = try testing.allocator.dupe(u8, file.written());
-    defer testing.allocator.free(piz);
-    piz[std.mem.indexOf(u8, piz, "compression\x00compression").? + 28] = 4;
-    try testing.expectError(error.UnsupportedFormat, decode(testing.allocator, RGBA32F, piz, .{}));
-    for (0..file.written().len) |len| {
-        try testing.expectError(error.InvalidImage, decode(testing.allocator, RGBA32F, file.written()[0..len], .{}));
+        const image = try decode(testing.allocator, RGBA32F, file.written(), .{});
+        defer image.deinit();
+        try testing.expectEqual(2, image.dimensions.width);
+        try testing.expectEqualSlices(RGBA32F, &.{ .{ .r = 0.25, .g = 0.25, .b = 0.25, .a = 0.5 }, .{ .r = 3, .g = 3, .b = 3, .a = 1 } }, image.data);
+        try testing.expectError(error.TooBig, decode(testing.allocator, RGBA32F, file.written(), .{ .max_side = 1 }));
+
+        // PIZ isn't read, and cutting the file short anywhere is caught
+        const piz = try testing.allocator.dupe(u8, file.written());
+        defer testing.allocator.free(piz);
+        piz[std.mem.indexOf(u8, piz, "compression\x00compression").? + 28] = 4;
+        try testing.expectError(error.UnsupportedFormat, decode(testing.allocator, RGBA32F, piz, .{}));
+        for (0..file.written().len) |len| {
+            try testing.expectError(error.InvalidImage, decode(testing.allocator, RGBA32F, file.written()[0..len], .{}));
+        }
     }
-}
 
-test "other formats convert on the way in and out" {
-    var pixels = [_]pixel_formats.RGBA8U{.{ .r = 255, .g = 0, .b = 51, .a = 128 }};
-    const image = try RawImageData(pixel_formats.RGBA8U).initFromBuffer(testing.allocator, .{ .width = 1, .height = 1 }, std.mem.sliceAsBytes(&pixels));
-    defer image.deinit();
-    const file = try encode(testing.allocator, pixel_formats.RGBA8U, image, .{ .alpha = true });
-    defer testing.allocator.free(file);
-    const back = try decode(testing.allocator, pixel_formats.RGBA8U, file, .{});
-    defer back.deinit();
-    try testing.expectEqualSlices(pixel_formats.RGBA8U, &pixels, back.data);
+    test "other formats convert on the way in and out" {
+        var pixels = [_]pixel_formats.RGBA8U{.{ .r = 255, .g = 0, .b = 51, .a = 128 }};
+        const image = try RawImageData(pixel_formats.RGBA8U).initFromBuffer(testing.allocator, .{ .width = 1, .height = 1 }, std.mem.sliceAsBytes(&pixels));
+        defer image.deinit();
+        const file = try encode(testing.allocator, pixel_formats.RGBA8U, image, .{ .alpha = true });
+        defer testing.allocator.free(file);
+        const back = try decode(testing.allocator, pixel_formats.RGBA8U, file, .{});
+        defer back.deinit();
+        try testing.expectEqualSlices(pixel_formats.RGBA8U, &pixels, back.data);
+    }
+};
+
+test {
+    _ = tests;
 }

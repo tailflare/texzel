@@ -5,7 +5,6 @@ const bc4 = @import("bc4.zig");
 const R8U = @import("../pixel_formats.zig").R8U;
 const RG8U = @import("../pixel_formats.zig").RG8U;
 const RG8S = @import("../pixel_formats.zig").RG8S;
-const testing = @import("../testing.zig");
 
 pub const BC5Block = extern struct {
     pub const TexelFormat = RG8U;
@@ -90,10 +89,18 @@ pub const BC5SBlock = extern struct {
     }
 };
 
-test "bc5 decode" {
-    try testing.expectDecodeHash(.bc5, RG8U, "ziggy.bc5", .{ .width = 512, .height = 512 }, .{}, 0x991E7675);
-}
+const tests = struct {
+    const testing = @import("../testing.zig");
 
-test "bc5 encode" {
-    try testing.expectEncodeHash(.bc5, RG8U, "ziggy.rg", .{ .width = 512, .height = 512 }, .{}, 0x24153D17);
+    test "bc5 decode" {
+        try testing.expectDecodeHash(.bc5, RG8U, "ziggy.bc5", .{ .width = 512, .height = 512 }, .{}, 0x991E7675);
+    }
+
+    test "bc5 encode" {
+        try testing.expectEncodeHash(.bc5, RG8U, "ziggy.rg", .{ .width = 512, .height = 512 }, .{}, 0x24153D17);
+    }
+};
+
+test {
+    _ = tests;
 }

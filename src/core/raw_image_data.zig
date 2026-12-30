@@ -75,49 +75,55 @@ pub fn RawImageData(comptime InPixelFormat: type) type {
     };
 }
 
-test RawImageData {
-    const pixel_formats = @import("../pixel_formats.zig");
-    const testing = @import("../testing.zig");
+const tests = struct {
+    test RawImageData {
+        const pixel_formats = @import("../pixel_formats.zig");
+        const testing = @import("../testing.zig");
 
-    const gpa = std.testing.allocator;
-    const dimensions: Dimensions = .{ .width = 512, .height = 512 };
+        const gpa = std.testing.allocator;
+        const dimensions: Dimensions = .{ .width = 512, .height = 512 };
 
-    const data = try testing.readResource("ziggy.rgba");
-    defer gpa.free(data);
+        const data = try testing.readResource("ziggy.rgba");
+        defer gpa.free(data);
 
-    const image_data = try RawImageData(pixel_formats.RGBA8U).initFromBuffer(gpa, dimensions, data);
-    defer image_data.deinit();
+        const image_data = try RawImageData(pixel_formats.RGBA8U).initFromBuffer(gpa, dimensions, data);
+        defer image_data.deinit();
 
-    // RGBA8U to BGRA8U
-    {
-        const expected = try testing.readResource("ziggy.bgra");
-        defer gpa.free(expected);
+        // RGBA8U to BGRA8U
+        {
+            const expected = try testing.readResource("ziggy.bgra");
+            defer gpa.free(expected);
 
-        const converted = try image_data.convertTo(gpa, pixel_formats.BGRA8U);
-        defer converted.deinit();
+            const converted = try image_data.convertTo(gpa, pixel_formats.BGRA8U);
+            defer converted.deinit();
 
-        try std.testing.expectEqualSlices(u8, expected, converted.asBuffer());
+            try std.testing.expectEqualSlices(u8, expected, converted.asBuffer());
+        }
+
+        // RGBA8U to RGBA8U is a plain copy
+        {
+            const converted = try image_data.convertTo(gpa, pixel_formats.RGBA8U);
+            defer converted.deinit();
+
+            try std.testing.expectEqualSlices(u8, data, converted.asBuffer());
+        }
     }
 
-    // RGBA8U to RGBA8U is a plain copy
-    {
-        const converted = try image_data.convertTo(gpa, pixel_formats.RGBA8U);
-        defer converted.deinit();
+    test "convertToWithSwizzle applies the swizzle when the format doesn't change" {
+        const RGBA8U = @import("../pixel_formats.zig").RGBA8U;
+        const gpa = std.testing.allocator;
 
-        try std.testing.expectEqualSlices(u8, data, converted.asBuffer());
+        const image_data = try RawImageData(RGBA8U).init(gpa, .{ .width = 1, .height = 1 });
+        defer image_data.deinit();
+        image_data.data[0] = .{ .r = 1, .g = 2, .b = 3, .a = 4 };
+
+        const swapped = try image_data.convertToWithSwizzle(gpa, RGBA8U, struct { r: []const u8 = "b", b: []const u8 = "r" });
+        defer swapped.deinit();
+
+        try std.testing.expectEqual(RGBA8U{ .r = 3, .g = 2, .b = 1, .a = 4 }, swapped.data[0]);
     }
-}
+};
 
-test "convertToWithSwizzle applies the swizzle when the format doesn't change" {
-    const RGBA8U = @import("../pixel_formats.zig").RGBA8U;
-    const gpa = std.testing.allocator;
-
-    const image_data = try RawImageData(RGBA8U).init(gpa, .{ .width = 1, .height = 1 });
-    defer image_data.deinit();
-    image_data.data[0] = .{ .r = 1, .g = 2, .b = 3, .a = 4 };
-
-    const swapped = try image_data.convertToWithSwizzle(gpa, RGBA8U, struct { r: []const u8 = "b", b: []const u8 = "r" });
-    defer swapped.deinit();
-
-    try std.testing.expectEqual(RGBA8U{ .r = 3, .g = 2, .b = 1, .a = 4 }, swapped.data[0]);
+test {
+    _ = tests;
 }

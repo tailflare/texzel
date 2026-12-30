@@ -208,11 +208,17 @@ pub fn canEncode(gpa: std.mem.Allocator, format: Format) !bool {
     return true;
 }
 
-test "colours parse as hex or decimal" {
-    try std.testing.expectEqual(RGBA32F{ .r = 1, .g = 0, .b = 0 }, parseColour("#ff0000").?);
-    try std.testing.expectEqual(RGBA32F{ .r = 0, .g = 1, .b = 0 }, parseColour("00FF00").?);
-    try std.testing.expectEqual(RGBA32F{ .r = 0, .g = 0, .b = 1 }, parseColour("0, 0,255").?);
-    try std.testing.expectEqual(null, parseColour("#ff00"));
-    try std.testing.expectEqual(null, parseColour("1,2,3,4"));
-    try std.testing.expectEqual(null, parseColour("300,0,0"));
+const tests = struct {
+    test "colours parse as hex or decimal" {
+        try std.testing.expectEqual(RGBA32F{ .r = 1, .g = 0, .b = 0 }, parseColour("#ff0000").?);
+        try std.testing.expectEqual(RGBA32F{ .r = 0, .g = 1, .b = 0 }, parseColour("00FF00").?);
+        try std.testing.expectEqual(RGBA32F{ .r = 0, .g = 0, .b = 1 }, parseColour("0, 0,255").?);
+        try std.testing.expectEqual(null, parseColour("#ff00"));
+        try std.testing.expectEqual(null, parseColour("1,2,3,4"));
+        try std.testing.expectEqual(null, parseColour("300,0,0"));
+    }
+};
+
+test {
+    _ = tests;
 }
