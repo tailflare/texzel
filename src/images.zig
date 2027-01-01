@@ -29,7 +29,7 @@ pub fn Images(comptime PixelFormat: type) type {
             errdefer b.abandon();
             for (0..shape.items()) |_| for (0..shape.levels) |level| {
                 b.add(try RawImageData(PixelFormat).init(allocator, shape.levelDimensions(@intCast(level))));
-            };
+            }
             return b.finish();
         }
 
@@ -123,7 +123,7 @@ pub fn decodeTexture(allocator: Allocator, comptime PixelFormat: type, texture: 
     for (0..s.items()) |item| for (0..s.levels) |level| {
         const l: u32 = @intCast(level);
         b.add(try surface.decodeSurface(allocator, PixelFormat, s.format, s.levelDimensions(l), try texture.surface(item, l), .{ .io = io }));
-    };
+    }
     return b.finish();
 }
 
@@ -145,7 +145,7 @@ pub fn encodeTexture(
     for (0..shape.items()) |item| for (0..shape.levels) |level| {
         const l: u32 = @intCast(level);
         try encodeInto(allocator, PixelFormat, images.get(item, l), format, options, try out.surfaceMut(item, l));
-    };
+    }
     return out;
 }
 
@@ -167,7 +167,7 @@ pub fn convertTexture(allocator: Allocator, texture: Texture, format: Format, or
         const image = try surface.decodeSurface(allocator, RGBA32F, s.format, s.levelDimensions(l), try texture.surface(item, l), .{ .io = options.io });
         defer image.deinit();
         try encodeInto(allocator, RGBA32F, image, format, options, try out.surfaceMut(item, l));
-    };
+    }
     return out;
 }
 
@@ -216,7 +216,7 @@ pub fn generateMips(allocator: Allocator, comptime PixelFormat: type, images: Im
             var faces: [6]*RawImageData(PixelFormat) = undefined;
             for (&faces, 0..) |*f, face| f.* = out.get(layer * 6 + face, @intCast(level));
             try joinCubeEdges(allocator, PixelFormat, faces);
-        };
+        }
     }
     return out;
 }
@@ -244,7 +244,7 @@ pub fn regenerateMips(allocator: Allocator, texture: Texture, options: MipOption
     for (0..shape.items()) |item| for (1..shape.levels) |level| {
         const l: u32 = @intCast(level);
         try encodeInto(allocator, RGBA32F, mipped.get(item, l), shape.format, options.encode, try out.surfaceMut(item, l));
-    };
+    }
     return out;
 }
 
@@ -293,18 +293,18 @@ fn joinCubeEdges(allocator: Allocator, comptime PixelFormat: type, faces: [6]*Ra
             for (0..6) |other| if (other != face) {
                 sum += vec(from[other].data[0]);
                 count += 1;
-            };
+            }
         } else {
             const sides = [_]struct { bool, i32, i32 }{ .{ x == 0, -1, 0 }, .{ x == n - 1, 1, 0 }, .{ y == 0, 0, -1 }, .{ y == n - 1, 0, 1 } };
             for (sides) |side| if (side[0]) {
                 const at = across(@intCast(face), @intCast(x), @intCast(y), side[1], side[2], n);
                 sum += vec(from[at.face].data[at.y * n + at.x]);
                 count += 1;
-            };
+            }
         }
         const v = sum / @as(@Vector(4, f32), @splat(count));
         to[face].data[y * n + x] = .{ .r = v[0], .g = v[1], .b = v[2], .a = v[3] };
-    };
+    }
     for (to, faces) |t, face| try copyInto(allocator, PixelFormat, t, face);
 }
 
@@ -382,7 +382,7 @@ const tests = struct {
             const image = back.get(face, @intCast(level));
             try testing.expectEqual(@as(u32, 8) >> @intCast(level), image.dimensions.width);
             for (image.data) |t| try testing.expectEqual(c, t);
-        };
+        }
     }
 
     test "a block compressed volume encodes slice by slice, and its mips shrink in depth" {
@@ -459,14 +459,14 @@ const tests = struct {
             if (x == 1 or x == 2) if (y == 1 or y == 2) {
                 try testing.expectEqual(@as(f32, @floatFromInt(face)), here.r);
                 continue;
-            };
+            }
             const sides = [_]struct { bool, i32, i32 }{ .{ x == 0, -1, 0 }, .{ x == n - 1, 1, 0 }, .{ y == 0, 0, -1 }, .{ y == n - 1, 0, 1 } };
             for (sides) |side| if (side[0]) {
                 const at = across(@intCast(face), @intCast(x), @intCast(y), side[1], side[2], n);
                 try testing.expect(at.face != face);
                 try testing.expectApproxEqAbs(here.r, mipped.get(at.face, 1).data[at.y * n + at.x].r, 1e-5);
-            };
-        };
+            }
+        }
         // Edges between +X (0) and +Y (2) are their average, corners of three faces theirs
         try testing.expectApproxEqAbs(1, mipped.get(0, 1).data[1].r, 1e-5);
         try testing.expectApproxEqAbs(2, mipped.get(0, 1).data[0].r, 1e-5);

@@ -78,7 +78,7 @@ fn run(ctx: common.Ctx, args: []const []const u8) !void {
     inline for (commands) |c| if (std.mem.eql(u8, name, c[0])) {
         for (rest.list) |arg| if (isHelp(arg)) return ctx.out.writeAll(c[1].help);
         return c[1].run(ctx, &rest);
-    };
+    }
     return ctx.fail("no command {s}, see texzel help", .{name});
 }
 

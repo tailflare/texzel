@@ -118,7 +118,7 @@ fn decodeBlocks(
                     const part: Dimensions = .{ .width = dimensions.width, .height = @intCast(@min(Block.texel_height, slice.height - y)) };
                     const at = z * slice.size() + y * slice.width;
                     block_helpers.decodeInto(Block, Target, part, bytes[(z * slice_rows + r) * pitch ..][0..row], options, out[at..][0..part.size()], null) catch return error.TruncatedData;
-                };
+                }
             }
         },
     }

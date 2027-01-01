@@ -62,7 +62,7 @@ const Huffman = struct {
                 const shift: u5 = @intCast(fast_bits - len);
                 const first = (code + i) << shift;
                 @memset(h.fast[first..][0 .. @as(usize, 1) << shift], @intCast((len << 8) | symbols[at + i]));
-            };
+            }
             code += n;
             at += n;
             h.ends[len] = code << @intCast(16 - len);
@@ -119,7 +119,7 @@ const Bits = struct {
         for (Huffman.fast_bits + 1..17) |len| if (ahead < h.ends[len]) {
             const code: i32 = @intCast(b.take(@intCast(len)));
             return h.symbols[@intCast(code + h.offsets[len])];
-        };
+        }
         return error.InvalidImage;
     }
 
@@ -370,9 +370,9 @@ const Decoder = struct {
                 try d.block(&bits, s, parts[0], &only.blocks[y * only.stride + x], &empty);
             } else for (parts[0..n]) |p| for (0..p.c.v) |by| for (0..p.c.h) |bx| {
                 try d.block(&bits, s, p, &p.c.blocks[(y * p.c.v + by) * p.c.stride + x * p.c.h + bx], &empty);
-            };
+            }
             if (bits.ranOut()) return error.InvalidImage;
-        };
+        }
         d.at = bits.at;
     }
 
@@ -441,7 +441,7 @@ const Decoder = struct {
                     break;
                 } else zeros -= 1;
             }
-        };
+        }
         if (empty.* > 0) {
             while (k <= s.last) : (k += 1) {
                 const c = &out[zigzag[k]];
@@ -592,7 +592,7 @@ fn transposed(rows: [8]Eight) [8]Eight {
     var out: [8][8]i32 = undefined;
     for (in, 0..) |r, y| for (r, 0..) |v, x| {
         out[x][y] = v;
-    };
+    }
     return @bitCast(out);
 }
 

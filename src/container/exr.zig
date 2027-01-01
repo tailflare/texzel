@@ -103,7 +103,7 @@ pub fn encode(gpa: std.mem.Allocator, comptime PixelFormat: type, image: *const 
                     std.mem.writeInt(u16, raw[at..][0..2], @bitCast(h), .little);
                 }
                 at += kind.size();
-            };
+            }
         }
 
         packed_out.clearRetainingCapacity();
@@ -194,7 +194,7 @@ pub fn decode(gpa: std.mem.Allocator, comptime PixelFormat: type, bytes: []const
                     .y => p.* = .{ .r = v, .g = v, .b = v, .a = p.a },
                     .skip => {},
                 }
-            };
+            }
             const out = image.data[(first_line + l) * @as(usize, width) ..][0..width];
             for (out, row) |*o, p| o.* = conversion.convertTexel(p, PixelFormat);
         }
@@ -293,7 +293,7 @@ const Header = struct {
         for (header.channels[0..header.count]) |c| color = color or c.slot == .r or c.slot == .g or c.slot == .b;
         if (color) for (header.channels[0..header.count]) |*c| {
             if (c.slot == .y) c.slot = .skip;
-        };
+        }
     }
 
     fn slotOf(name: []const u8) Slot {
@@ -489,7 +489,7 @@ const tests = struct {
                     try testing.expectEqual(v, @field(got, c));
                 }
             }
-        };
+        }
     }
 
     test "flat frames squeeze down, and ones that won't are kept raw" {

@@ -67,5 +67,5 @@ pub fn run(ctx: common.Ctx, args: *common.Args) !void {
             try common.writeImage(ctx, out, image, as, .{});
             try ctx.out.print("{s}\n", .{out});
         }
-    };
+    }
 }

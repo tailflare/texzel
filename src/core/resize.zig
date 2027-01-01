@@ -61,7 +61,7 @@ fn along(allocator: Allocator, from: *const Raw, comptime axis: []const u8, to: 
             // Cubic overshoots, which rings and takes alpha out of range
             const c = @min(@max(sum, least), most);
             out.data[(row * to + i) * step + s] = .{ .r = c[0], .g = c[1], .b = c[2], .a = c[3] };
-        };
+        }
     }
     return out;
 }
@@ -122,7 +122,7 @@ const tests = struct {
         defer out.deinit();
         for (chain.levels[0].data, out.data) |a, b| inline for (.{ "r", "g", "b", "a" }) |c| {
             try testing.expect(@abs(@as(i16, @field(a, c)) - @field(b, c)) <= 1);
-        };
+        }
     }
 
     test "larger is smooth, keeps to the range there was, and doesn't darken at clear edges" {

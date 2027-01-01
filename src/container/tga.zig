@@ -120,7 +120,7 @@ pub fn decode(gpa: std.mem.Allocator, bytes: []const u8, options: ReadOptions) E
     }
     if (!any_alpha) for (image.data) |*p| {
         p.a = 255;
-    };
+    }
     return image;
 }
 
@@ -238,7 +238,7 @@ const tests = struct {
             const back = try decode(testing.allocator, file, .{});
             defer back.deinit();
             try testing.expectEqualSlices(RGBA8U, &pixels, back.data);
-        };
+        }
     }
 
     test "bottom up, right to left, gray, 16 bit and color mapped" {

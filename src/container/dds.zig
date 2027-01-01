@@ -295,7 +295,7 @@ pub fn write(writer: *std.Io.Writer, texture: Texture, options: WriteOptions) Wr
     // Every level of each item, item after item
     for (0..s.items()) |item| for (0..s.levels) |level| {
         try writer.writeAll(texture.surface(item, @intCast(level)) catch unreachable);
-    };
+    }
 }
 
 fn writeStruct(writer: *std.Io.Writer, comptime T: type, value: T) !void {

@@ -97,7 +97,7 @@ pub fn run(ctx: common.Ctx, args: *common.Args) !void {
     if (min_psnr) |min| if (rgb < min) {
         try w.flush();
         return ctx.fail("RGB's PSNR {d:.2} dB is below {d:.2}", .{ rgb, min });
-    };
+    }
 }
 
 fn printPsnr(w: *std.Io.Writer, v: f64) !void {

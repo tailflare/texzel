@@ -542,7 +542,7 @@ const tests = struct {
             };
             const got = images[0].data[3 * 13 + 5];
             try testing.expectEqual(want, [4]u32{ got.r, got.g, got.b, got.a });
-        };
+        }
     }
 
     test "tRNS clears its one gray or RGB color" {

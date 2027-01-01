@@ -60,7 +60,7 @@ pub const Edits = struct {
         if (e.swizzle) |sw| for (image.data) |*p| {
             const v = [4]f32{ p.r, p.g, p.b, p.a };
             p.* = .{ .r = channel(v, sw[0]), .g = channel(v, sw[1]), .b = channel(v, sw[2]), .a = channel(v, sw[3]) };
-        };
+        }
     }
 };
 
@@ -170,7 +170,7 @@ fn copy(allocator: Allocator, texture: Texture, order: tex.Order) Error!Texture 
     for (0..s.items()) |item| for (0..s.levels) |level| {
         const l: u32 = @intCast(level);
         @memcpy(try t.surfaceMut(item, l), try texture.surface(item, l));
-    };
+    }
     return t;
 }
 

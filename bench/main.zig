@@ -366,7 +366,7 @@ const Bench = struct {
             defer b.gpa.free(blocks);
             for (0..h) |y| for (0..w) |x| {
                 blocks[y * w + x] = from[(y % from_h) * from_w + x % from_w];
-            };
+            }
             const pixels = try b.gpa.alloc(PixelFormat, @as(usize, size) * size);
             defer b.gpa.free(pixels);
 
@@ -398,7 +398,7 @@ const Bench = struct {
             defer image.deinit();
             for (0..size) |y| for (0..size) |x| {
                 image.data[y * size + x] = from[(y % dimensions.height) * dimensions.width + x % dimensions.width];
-            };
+            }
             const compressed = try b.gpa.alloc(u8, texzel.block.helpers.compressedSize(Block, image.dimensions));
             defer b.gpa.free(compressed);
 
@@ -1016,7 +1016,7 @@ const Report = struct {
                     field,                       better,
                     field,                       if (field == 1) "nothing to compare" else if (beaten.items.len == 0) "nothing" else beaten.items,
                 });
-            };
+            }
 
             try w.writeAll("\n| Encode | Image | Encoder | Time | Quality |\n|---|---|---|---|---|\n");
             for (r.encodes.items) |case| {
@@ -1049,7 +1049,7 @@ fn imageOf(arena: std.mem.Allocator, file: []const u8) ![]const u8 {
     const dot = std.mem.indexOfScalar(u8, file, '.') orelse return file;
     for (variants) |v| if (std.mem.eql(u8, file[dot..], v[0])) {
         return std.mem.concat(arena, u8, &.{ file[0..dot], v[1] });
-    };
+    }
     return file[0..dot];
 }
 

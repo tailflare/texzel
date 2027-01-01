@@ -54,7 +54,7 @@ pub fn run(ctx: Ctx, args: *common.Args) !void {
         for ([_][]const u8{ "-r", "-g", "-b", "-a" }, &sources) |flag, *s| if (std.mem.eql(u8, arg, flag)) {
             s.* = try .parse(ctx, arg, try args.value(arg));
             continue :next;
-        };
+        }
         if (try o.take(args, arg)) continue;
         if (common.isFlag(arg)) return args.unknown("pack", arg);
         if (out != null) return ctx.fail("pack takes one output, then {s}", .{arg});

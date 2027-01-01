@@ -156,7 +156,7 @@ pub fn decode(gpa: std.mem.Allocator, bytes: []const u8, options: ReadOptions) E
     }
     if (channel_masks[3].bits > 0 and !any_alpha) for (image.data) |*p| {
         p.a = 255;
-    };
+    }
     return image;
 }
 

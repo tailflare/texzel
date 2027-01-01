@@ -229,7 +229,7 @@ fn shrink(allocator: Allocator, from: *const RawImageData(RGBA32F), to: *RawImag
                     const t = from.data[((zs.first + i) * fh + ys.first + j) * fw + xspan.first + k];
                     const w: @Vector(4, f32) = @splat(zs.weights[i] * ys.weights[j] * xspan.weights[k]);
                     sum += @as(@Vector(4, f32), .{ t.r, t.g, t.b, t.a }) * w;
-                };
+                }
                 to.data[at] = .{ .r = sum[0], .g = sum[1], .b = sum[2], .a = sum[3] };
                 at += 1;
             }
@@ -259,7 +259,7 @@ pub fn bleedFloat(allocator: Allocator, image: *RawImageData(RGBA32F), options: 
     for (kept, 0..) |k, at| if (k) for (neighbours(dims, at, &around)) |n| if (!reached[n]) {
         reached[n] = true;
         try ring.append(allocator, n);
-    };
+    }
     var rings: u32 = 0;
     while (ring.items.len > 0 and (options.margin == null or rings < options.margin.?)) : (rings += 1) {
         // Every texel in a ring touches a kept one, so none divide by 0
@@ -271,7 +271,7 @@ pub fn bleedFloat(allocator: Allocator, image: *RawImageData(RGBA32F), options: 
                 const t = image.data[near];
                 sum = .{ sum[0] + t.r, sum[1] + t.g, sum[2] + t.b };
                 n += 1;
-            };
+            }
             c.* = .{ sum[0] / n, sum[1] / n, sum[2] / n };
         }
         next.clearRetainingCapacity();
@@ -283,7 +283,7 @@ pub fn bleedFloat(allocator: Allocator, image: *RawImageData(RGBA32F), options: 
             for (neighbours(dims, at, &around)) |n| if (!reached[n]) {
                 reached[n] = true;
                 try next.append(allocator, n);
-            };
+            }
         }
         std.mem.swap(std.ArrayList(usize), &ring, &next);
     }
@@ -310,7 +310,7 @@ fn neighbours(dims: Dimensions, at: usize, out: *[26]usize) []usize {
         if (nz < 0 or ny < 0 or nx < 0 or nz >= dims.depth or ny >= h or nx >= w) continue;
         out[n] = @intCast((nz * h + ny) * w + nx);
         n += 1;
-    };
+    }
     return out[0..n];
 }
 

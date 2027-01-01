@@ -84,7 +84,7 @@ pub fn parseFormat(ctx: Ctx, name: []const u8) !Format {
     var close: std.Io.Writer.Allocating = .init(ctx.arena);
     for (std.enums.values(Format)) |f| if (std.mem.startsWith(u8, @tagName(f), name)) {
         try close.writer.print(" {t}", .{f});
-    };
+    }
     if (close.written().len > 0) return ctx.fail("no format {s}, did you mean one of{s}?", .{ name, close.written() });
     return ctx.fail("no format {s}, see texzel formats", .{name});
 }
